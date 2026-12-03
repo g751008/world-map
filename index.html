@@ -1,0 +1,1473 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IOC 206 國互動世界地圖模擬器（同步點亮版）</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans TC & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- D3.js v7 & TopoJSON Client -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+  <style>
+    body {
+      font-family: 'Noto Sans TC', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b1120;
+      color: #e2e8f0;
+      overflow-x: hidden;
+    }
+
+    /* 自訂捲軸樣式 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(11, 17, 32, 0.6);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.45);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.7);
+    }
+
+    /* 深海夜空地圖背景 */
+    .ocean-bg {
+      background: radial-gradient(circle at 50% 42%, #111c33 0%, #0b1120 68%, #060a14 100%);
+    }
+
+    /* 國家多邊形基礎樣式 */
+    .country-path {
+      transition: fill 0.22s ease, stroke 0.22s ease, filter 0.22s ease, stroke-width 0.2s ease;
+      cursor: pointer;
+      vector-effect: non-scaling-stroke;
+    }
+    .country-path.non-ioc {
+      fill: #152033;
+      stroke: #243247;
+      stroke-width: 0.6;
+      cursor: default;
+    }
+    .country-path.unchecked {
+      fill: #26354d;
+      stroke: #475569;
+      stroke-width: 0.7;
+    }
+    .country-path.unchecked:hover {
+      fill: #374c6d;
+      stroke: #94a3b8;
+      stroke-width: 1.1;
+    }
+
+    /* 已點亮狀態（璀璨金模式） */
+    .theme-gold .country-path.checked {
+      fill: #fbbf24;
+      stroke: #fef08a;
+      stroke-width: 1.1;
+      filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.78));
+    }
+    .theme-gold .country-path.checked:hover {
+      fill: #fcd34d;
+      stroke: #ffffff;
+      stroke-width: 1.3;
+    }
+
+    /* 已點亮狀態（五大洲霓虹模式） */
+    .theme-neon .country-path.checked.cont-asia {
+      fill: #f43f5e;
+      stroke: #fda4af;
+      stroke-width: 1.1;
+      filter: drop-shadow(0 0 6px rgba(244, 63, 94, 0.78));
+    }
+    .theme-neon .country-path.checked.cont-europe {
+      fill: #38bdf8;
+      stroke: #bae6fd;
+      stroke-width: 1.1;
+      filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.78));
+    }
+    .theme-neon .country-path.checked.cont-africa {
+      fill: #22c55e;
+      stroke: #bbf7d0;
+      stroke-width: 1.1;
+      filter: drop-shadow(0 0 6px rgba(34, 197, 94, 0.78));
+    }
+    .theme-neon .country-path.checked.cont-americas {
+      fill: #fb923c;
+      stroke: #fed7aa;
+      stroke-width: 1.1;
+      filter: drop-shadow(0 0 6px rgba(251, 146, 60, 0.78));
+    }
+    .theme-neon .country-path.checked.cont-oceania {
+      fill: #c084fc;
+      stroke: #e9d5ff;
+      stroke-width: 1.1;
+      filter: drop-shadow(0 0 6px rgba(192, 132, 252, 0.78));
+    }
+    .theme-neon .country-path.checked:hover {
+      filter: brightness(1.18) drop-shadow(0 0 8px rgba(255, 255, 255, 0.45));
+      stroke: #ffffff;
+      stroke-width: 1.3;
+    }
+
+    /* 目前檢視中（Active/Selected）：明確的青白外框，與是否點亮互不混淆 */
+    .country-path.focused {
+      stroke: #22d3ee !important;
+      stroke-width: 2 !important;
+      filter: drop-shadow(0 0 7px rgba(34, 211, 238, 0.9)) !important;
+    }
+
+    /* 微型國家與島嶼互動標記點 */
+    .ioc-marker {
+      cursor: pointer;
+      transition: fill 0.2s ease, stroke 0.2s ease, filter 0.2s ease;
+    }
+    .ioc-marker.unchecked {
+      fill: #64748b;
+      stroke: #cbd5e1;
+      stroke-width: 0.75;
+    }
+    .ioc-marker.unchecked:hover {
+      fill: #94a3b8;
+      stroke: #ffffff;
+    }
+    .theme-gold .ioc-marker.checked {
+      fill: #fbbf24;
+      stroke: #fef08a;
+      filter: drop-shadow(0 0 5px rgba(251, 191, 36, 0.9));
+    }
+    .theme-neon .ioc-marker.checked.cont-asia { fill: #f43f5e; stroke: #fda4af; filter: drop-shadow(0 0 5px rgba(244, 63, 94, 0.9)); }
+    .theme-neon .ioc-marker.checked.cont-europe { fill: #38bdf8; stroke: #bae6fd; filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.9)); }
+    .theme-neon .ioc-marker.checked.cont-africa { fill: #22c55e; stroke: #bbf7d0; filter: drop-shadow(0 0 5px rgba(34, 197, 94, 0.9)); }
+    .theme-neon .ioc-marker.checked.cont-americas { fill: #fb923c; stroke: #fed7aa; filter: drop-shadow(0 0 5px rgba(251, 146, 60, 0.9)); }
+    .theme-neon .ioc-marker.checked.cont-oceania { fill: #c084fc; stroke: #e9d5ff; filter: drop-shadow(0 0 5px rgba(192, 132, 252, 0.9)); }
+    .ioc-marker.focused {
+      stroke: #22d3ee !important;
+      stroke-width: 2 !important;
+    }
+
+    /* 定位波紋動畫 */
+    @keyframes pulse-ring {
+      0% {
+        transform: scale(0.4);
+        opacity: 0.95;
+      }
+      100% {
+        transform: scale(3.4);
+        opacity: 0;
+      }
+    }
+    .pulse-circle {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulse-ring 1.35s cubic-bezier(0.215, 0.61, 0.355, 1) forwards;
+      pointer-events: none;
+    }
+
+    /* 玻璃擬態卡片 */
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+
+    /* 發光進度條 */
+    .glow-progress {
+      box-shadow: 0 0 12px rgba(251, 191, 36, 0.55);
+    }
+
+    /* 浮動提示框 */
+    #map-tooltip {
+      pointer-events: none;
+      transition: opacity 0.12s ease;
+    }
+
+    @media (hover: none), (pointer: coarse) {
+      #map-tooltip {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-amber-500/30 selection:text-amber-200">
+
+  <!-- 頂部導覽與進度儀表板 -->
+  <header class="glass-panel lg:sticky lg:top-0 z-30 border-b border-slate-800/80 px-3 sm:px-5 py-3">
+    <div class="max-w-[1680px] mx-auto flex flex-col gap-3">
+      <!-- 第一列：標題、總點亮計數器、配色與模式切換 -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <!-- 品牌標題 -->
+        <div class="flex items-center gap-3">
+          <div class="flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500/20 via-sky-500/20 to-emerald-500/20 border border-slate-700/80 shadow-inner">
+            <!-- 奧運五環意象 SVG -->
+            <svg class="w-7 h-7" viewBox="0 0 64 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="14" cy="14" r="8" stroke="#38bdf8" stroke-width="2.6" />
+              <circle cx="32" cy="14" r="8" stroke="#e2e8f0" stroke-width="2.6" />
+              <circle cx="50" cy="14" r="8" stroke="#f43f5e" stroke-width="2.6" />
+              <circle cx="23" cy="22" r="8" stroke="#fbbf24" stroke-width="2.6" />
+              <circle cx="41" cy="22" r="8" stroke="#22c55e" stroke-width="2.6" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+              IOC 206 國互動世界地圖模擬器
+              <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35">
+                ✨ 同步點亮版
+              </span>
+            </h1>
+            <p class="text-xs text-slate-400">點選地圖或右側清單，即時在深空地圖上發光點亮全球 206 個奧會成員</p>
+          </div>
+        </div>
+
+        <!-- 中央點亮計數器與發光進度條 -->
+        <div class="flex-1 min-w-[230px] max-w-md bg-slate-900/85 border border-slate-800 rounded-xl px-3.5 py-2">
+          <div class="flex items-baseline justify-between mb-1.5">
+            <span class="text-xs font-medium text-slate-300">全球點亮進度</span>
+            <div class="flex items-baseline gap-2">
+              <span id="counter-text" class="text-base sm:text-lg font-bold text-amber-400 tabular-nums">已點亮：0 / 206</span>
+              <span id="counter-percent" class="text-xs font-semibold text-slate-400 tabular-nums">(0.0%)</span>
+            </div>
+          </div>
+          <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="progress-bar" class="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 rounded-full transition-all duration-300 glow-progress" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- 右側互動模式、配色切換與工具按鈕 -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- 點亮配色模式切換 -->
+          <div class="inline-flex rounded-xl bg-slate-900/90 p-1 border border-slate-800 text-xs">
+            <button id="theme-gold-btn" class="px-2.5 py-1.5 rounded-lg font-medium transition-all bg-amber-500/20 text-amber-300 border border-amber-500/40" title="已點亮國家呈現璀璨金黃色光暈">
+              ✨ 璀璨金
+            </button>
+            <button id="theme-neon-btn" class="px-2.5 py-1.5 rounded-lg font-medium transition-all text-slate-400 hover:text-slate-200 border border-transparent" title="依五大洲呈現各自霓虹發光色">
+              🌈 五大洲霓虹
+            </button>
+          </div>
+
+          <!-- 點擊模式切換 -->
+          <div class="inline-flex rounded-xl bg-slate-900/90 p-1 border border-slate-800 text-xs">
+            <button id="mode-toggle-check" class="px-2.5 py-1.5 rounded-lg font-medium transition-all bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" title="點擊地圖上的國家時，同時點亮或取消點亮">
+              ⚡ 點擊即點亮
+            </button>
+            <button id="mode-toggle-view" class="px-2.5 py-1.5 rounded-lg font-medium transition-all text-slate-400 hover:text-slate-200 border border-transparent" title="點擊地圖只檢視國家介紹，不改變點亮狀態">
+              👁 僅檢視
+            </button>
+          </div>
+
+          <button id="btn-random" class="px-3 py-2 rounded-xl text-xs font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition-all flex items-center gap-1.5">
+            <span>🎲</span> 隨機探索
+          </button>
+          <button id="btn-light-filtered" class="px-3 py-2 rounded-xl text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition-all" title="一鍵點亮目前篩選洲別中的所有國家">
+            ⚡ 點亮目前洲別
+          </button>
+          <button id="btn-clear-all" class="px-3 py-2 rounded-xl text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition-all">
+            清除全部
+          </button>
+        </div>
+      </div>
+
+      <!-- 第二列：五大洲點亮迷你進度條 -->
+      <div id="continent-badges" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+        <!-- 由 JS 動態產生 -->
+      </div>
+    </div>
+  </header>
+
+  <!-- 主要內容區：左側地圖 (68%) + 右側國家介紹與名錄 (32%) -->
+  <main class="flex-1 max-w-[1680px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+    
+    <!-- 左側互動地圖區 -->
+    <section id="map-section" class="theme-gold lg:col-span-8 flex flex-col rounded-2xl overflow-hidden border border-slate-800/90 shadow-2xl relative ocean-bg min-h-[430px] lg:min-h-[680px]">
+      <!-- 地圖載入提示 -->
+      <div id="map-loading" class="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/85 backdrop-blur-sm">
+        <div class="w-10 h-10 border-4 border-amber-500/30 border-t-amber-400 rounded-full animate-spin mb-3"></div>
+        <p class="text-sm font-medium text-slate-200">正在載入高精細度全球 206 國向量地圖...</p>
+        <p class="text-xs text-slate-400 mt-1">支援滑鼠滾輪縮放、拖曳平移與微型島國同步點亮</p>
+      </div>
+
+      <!-- 地圖控制按鈕 (右上角) -->
+      <div class="absolute top-3 right-3 z-10 flex flex-col gap-1.5">
+        <button id="zoom-in" class="w-9 h-9 rounded-xl glass-panel hover:bg-slate-800/90 text-slate-200 font-bold text-lg flex items-center justify-center shadow-lg transition-all" title="放大">＋</button>
+        <button id="zoom-out" class="w-9 h-9 rounded-xl glass-panel hover:bg-slate-800/90 text-slate-200 font-bold text-lg flex items-center justify-center shadow-lg transition-all" title="縮小">－</button>
+        <button id="zoom-reset" class="w-9 h-9 rounded-xl glass-panel hover:bg-slate-800/90 text-slate-200 text-xs font-semibold flex items-center justify-center shadow-lg transition-all" title="重置視角">重置</button>
+      </div>
+
+      <!-- 圖例說明 (左下角) -->
+      <div id="map-legend" class="absolute bottom-3 left-3 z-10 glass-panel rounded-xl px-3 py-2 text-[11px] text-slate-300 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 shadow-lg">
+        <!-- 由 JS 依配色模式動態渲染 -->
+      </div>
+
+      <!-- SVG 地圖容器 -->
+      <div id="map-container" class="w-full h-full flex-1 relative">
+        <svg id="world-map" class="w-full h-full block"></svg>
+      </div>
+
+      <!-- 浮動提示框 -->
+      <div id="map-tooltip" class="hidden lg:block fixed z-50 opacity-0 glass-panel rounded-xl px-3 py-2 shadow-2xl border border-slate-700/90 text-xs max-w-[240px]">
+        <!-- 動態填入 -->
+      </div>
+    </section>
+
+    <!-- 右側：國家特色簡介卡片 + 206 國搜尋名錄 -->
+    <aside class="lg:col-span-4 flex flex-col gap-4 h-full lg:max-h-[calc(100vh-154px)]">
+      
+      <!-- 選取國家特色簡介卡片 -->
+      <div id="detail-card" class="glass-panel rounded-2xl p-4 shadow-xl border border-slate-800/90 flex flex-col gap-3 shrink-0">
+        <!-- 由 JS 動態渲染 -->
+      </div>
+
+      <!-- 206 國搜尋與篩選名錄 -->
+      <div class="glass-panel rounded-2xl p-3.5 shadow-xl border border-slate-800/90 flex flex-col flex-1 min-h-[340px] overflow-hidden">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-sm font-bold text-white flex items-center gap-1.5">
+            <span>🌍</span> 206 個 IOC 成員名錄
+          </h2>
+          <span id="list-count-badge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 tabular-nums">顯示 206 國</span>
+        </div>
+
+        <!-- 搜尋框 -->
+        <div class="relative mb-2.5">
+          <input id="search-input" type="text" placeholder="搜尋中文國名、英文、代碼或首都（如 TPE、東京）..." class="w-full bg-slate-900/90 border border-slate-700/80 focus:border-amber-400 focus:outline-none rounded-xl pl-9 pr-8 py-2 text-xs text-slate-100 placeholder-slate-500 transition-colors" />
+          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs">🔍</span>
+          <button id="search-clear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs">✕</button>
+        </div>
+
+        <!-- 洲別與特殊篩選標籤 -->
+        <div id="filter-tabs" class="flex flex-wrap gap-1.5 mb-2">
+          <!-- 由 JS 動態產生 -->
+        </div>
+
+        <!-- 點亮狀態篩選 -->
+        <div class="flex items-center gap-1.5 mb-2.5 text-[11px]">
+          <span class="text-slate-400 mr-1">狀態：</span>
+          <button data-status="all" class="status-filter-btn px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-medium">全部</button>
+          <button data-status="checked" class="status-filter-btn px-2 py-0.5 rounded-lg bg-slate-800/80 text-slate-400 border border-slate-700/60 hover:text-slate-200">已點亮</button>
+          <button data-status="unchecked" class="status-filter-btn px-2 py-0.5 rounded-lg bg-slate-800/80 text-slate-400 border border-slate-700/60 hover:text-slate-200">未點亮</button>
+        </div>
+
+        <!-- 國家列表容器 -->
+        <div id="country-list" class="flex-1 overflow-y-auto pr-1 space-y-1.5">
+          <!-- 由 JS 動態渲染 -->
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 清除全部確認彈窗 (取代瀏覽器原生 confirm) -->
+  <div id="clear-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+    <div class="glass-panel rounded-2xl max-w-sm w-full p-5 border border-slate-700 shadow-2xl">
+      <h3 class="text-base font-bold text-white mb-2 flex items-center gap-2">
+        <span class="text-rose-400">⚠️</span> 確定要清除全部點亮紀錄嗎？
+      </h3>
+      <p class="text-xs text-slate-300 leading-relaxed mb-4">
+        這將會熄滅地圖上所有已點亮的國家與地區，並清空本機儲存的進度。此動作無法復原。
+      </p>
+      <div class="flex items-center justify-end gap-2">
+        <button id="modal-cancel" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-all">取消</button>
+        <button id="modal-confirm" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-500 hover:bg-rose-400 text-white transition-all shadow-lg">確定清除</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 輕量提示訊息 (Toast) -->
+  <div id="toast-box" class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200 glass-panel border border-amber-500/40 text-amber-200 text-xs font-medium px-4 py-2.5 rounded-xl shadow-2xl">
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. 完整 206 個 IOC 國家與地區奧會資料集（193 聯合國會員國 + 13 非聯合國 IOC 成員）
+    // 欄位格式：[IOC代碼, ISO數字碼, 中文名, 英文名, 國旗, 洲別, 是否非聯合國, 首都, 緯度, 經度, 顯示微型圓點, 標籤陣列, 特色簡介]
+    // 洲別分組依國際奧會五大洲協會：亞洲(44)、歐洲(50)、非洲(54)、美洲(41)、大洋洲(17) = 206
+    // =========================================================================
+    const RAW_IOC_206 = [
+      // ==================== 亞洲 (44 國：41 聯合國 + 3 非聯合國) ====================
+      ['AFG','004','阿富汗','Afghanistan','🇦🇫','亞洲',false,'喀布爾',33.9,67.7,false,['興都庫什山','絲路樞紐','青金石'],'位居中亞與南亞交會的內陸山國，自古為絲綢之路重要通道，以壯麗的興都庫什山脈與珍貴的青金石礦產聞名於世。'],
+      ['BRN','048','巴林','Bahrain','🇧🇭','亞洲',false,'麥納瑪',26.0,50.55,true,['波斯灣珍珠','F1夜賽','金融島國'],'座落於波斯灣的群島王國，歷史上以天然珍珠貿易著稱，今日則以現代金融中心與精彩的一級方程式賽車夜賽吸引全球目光。'],
+      ['BAN','050','孟加拉','Bangladesh','🇧🇩','亞洲',false,'達卡',23.7,90.4,false,['恆河三角洲','紅樹林','孟加拉虎'],'世界最大的河口三角洲國度，擁有聯合國世界遺產孫德爾本斯紅樹林與珍稀的孟加拉虎，並以紡織服裝產業享譽國際。'],
+      ['BHU','064','不丹','Bhutan','🇧🇹','亞洲',false,'廷布',27.5,90.4,false,['國民幸福總值','喜馬拉雅','虎穴寺'],'隱身於喜馬拉雅山脈東段的「雷龍之國」，全球首創「國民幸福總值（GNH）」指標，更是世界上少數實現負碳排的環保典範。'],
+      ['BRU','096','汶萊','Brunei Darussalam','🇧🇳','亞洲',false,'斯里巴加灣市',4.5,114.7,true,['和平之邦','水上村落','雨林生態'],'位於婆羅洲北岸的蘇丹國，擁有金碧輝煌的清真寺、歷史悠久的甘榜亞逸水上村落與保存完好的熱帶雨林自然保護區。'],
+      ['CAM','116','柬埔寨','Cambodia','🇰🇭','亞洲',false,'金邊',12.6,104.9,false,['吳哥窟','高棉文明','洞里薩湖'],'承襲輝煌高棉帝國遺產的中南半島國度，世界文化遺產吳哥窟建築群震撼人心，並擁有東南亞最大的淡水湖洞里薩湖。'],
+      ['CHN','156','中國','China','🇨🇳','亞洲',false,'北京',35.9,104.2,false,['萬里長城','四大發明','奧運強權'],'擁有數千年歷史的東亞文明古國，涵蓋高原、沙漠到江南水鄉的多元地貌，同時也是夏季與冬季奧運皆表現頂尖的體育大國。'],
+      ['TPE','158','中華台北（台灣）','Chinese Taipei','🇹🇼','亞洲',true,'台北',23.7,121.0,true,['半導體重鎮','百岳山海','夜市美食'],'四面環海的西太平洋島嶼，擁有高密度的三千公尺高山與豐富生態，以頂尖半導體科技、多元夜市文化及羽球、棒球等奧運強項聞名。'],
+      ['PRK','408','北韓','DPR Korea','🇰🇵','亞洲',false,'平壤',40.3,127.5,false,['朝鮮半島','白頭山','舉重強隊'],'位於朝鮮半島北部，境內多山且有著名的白頭山天池，在國際體壇以舉重、桌球與體操等項目展現極高的競技實力。'],
+      ['HKG','344','中國香港','Hong Kong, China','🇭🇰','亞洲',true,'香港',22.3,114.17,true,['東方之珠','維多利亞港','擊劍奪金'],'融匯中西文化的國際金融與航運樞紐，擁有舉世聞名的維多利亞港天際線與地道飲茶文化，近年在奧運擊劍與游泳項目屢創佳績。'],
+      ['IND','356','印度','India','🇮🇳','亞洲',false,'新德里',20.6,79.0,false,['泰姬瑪哈陵','寶萊塢','瑜伽起源'],'人口居全球之冠的南亞文明古國，孕育了瑜伽、香料美食與多元宗教藝術，並在資訊軟體科技與太空探索領域快速崛起。'],
+      ['INA','360','印尼','Indonesia','🇮🇩','亞洲',false,'雅加達',-2.5,118.0,false,['萬島之國','峇里島','羽球王國'],'由超過一萬七千座島嶼組成的世界最大群島國家，橫跨赤道並擁有科莫多龍與火山秘境，亦是享譽全球的羽球強權。'],
+      ['IRI','364','伊朗','Iran','🇮🇷','亞洲',false,'德黑蘭',32.4,53.7,false,['波斯文明','波斯地毯','角力強國'],'古波斯帝國核心所在，擁有波斯波利斯遺跡與璀璨的藍磚建築工藝，同時在奧運角力、舉重與跆拳道項目屢奪獎牌。'],
+      ['IRQ','368','伊拉克','Iraq','🇮🇶','亞洲',false,'巴格達',33.2,43.7,false,['兩河流域','美索不達米亞','巴比倫'],'底格里斯河與幼發拉底河交織的兩河流域所在，是人類最早文字與蘇美、巴比倫古文明的誕生搖籃。'],
+      ['JPN','392','日本','Japan','🇯🇵','亞洲',false,'東京',36.2,138.3,false,['富士山','動漫工藝','柔道發源'],'融合傳統神道文化與尖端科技美學的東亞島國，從春季櫻花、京都古剎到新幹線上演極致職人精神，為柔道與空手道發源地。'],
+      ['JOR','400','約旦','Jordan','🇯🇴','亞洲',false,'安曼',30.6,36.2,false,['佩特拉古城','死海漂浮','瓦迪拉姆'],'中東歷史瑰寶之地，以玫瑰紅岩石鑿刻而成的世界新七大奇蹟「佩特拉古城」、神奇死海與如火星般的瓦迪拉姆沙漠著稱。'],
+      ['KAZ','398','哈薩克','Kazakhstan','🇰🇿','亞洲',false,'阿斯塔納',48.0,66.9,false,['世界最大內陸國','草原天山','航太基地'],'橫跨廣袤中亞大草原的世界最大內陸國，擁有壯麗的天山湖泊與人類首次太空飛行的拜科努爾發射場，拳擊實力雄厚。'],
+      ['KUW','414','科威特','Kuwait','🇰🇼','亞洲',false,'科威特市',29.3,47.5,true,['科威特塔','波斯灣','射擊好手'],'位於波斯灣西北端的富裕海灣國家，以地標建築科威特塔與豐富石油資源聞名，在奧運飛靶射擊項目屢獲佳績。'],
+      ['KGZ','417','吉爾吉斯','Kyrgyzstan','🇰🇬','亞洲',false,'比什凱克',41.2,74.8,false,['中亞瑞士','伊塞克湖','游牧文化'],'超過九成國土位於高山地帶的「中亞瑞士」，擁有世界第二大高山湖伊塞克湖，保留了傳統氈房與雄鷹狩獵的游牧生活。'],
+      ['LAO','418','寮國','Laos','🇱🇦','亞洲',false,'永珍',19.9,102.5,false,['萬象之國','龍坡邦','湄公河'],'東南亞唯一的內陸國家，以寧靜祥和的佛教氛圍著稱，古城龍坡邦的清晨布施儀式與翠綠的關西瀑布令人流連忘返。'],
+      ['LBN','422','黎巴嫩','Lebanon','🇱🇧','亞洲',false,'貝魯特',33.9,35.9,true,['雪松之國','腓尼基古城','地中海美食'],'地中海東岸的歷史十字路口，國旗上的千年黎巴嫩雪松象徵堅韌精神，並以巴勒貝克巨石神殿與精緻地中海料理聞名。'],
+      ['MAS','458','馬來西亞','Malaysia','🇲🇾','亞洲',false,'吉隆坡',4.2,101.9,false,['雙子星塔','多元族群','熱帶雨林'],'橫跨馬來半島與婆羅洲的多元文化國度，馬來、華人與印度文化交織出豐富美食，並擁有壯觀的雙子星塔與京那巴魯山。'],
+      ['MDV','462','馬爾地夫','Maldives','🇲🇻','亞洲',false,'馬利',3.2,73.2,true,['珊瑚環礁','水上屋','印度洋珍珠'],'由一千多座珊瑚島組成的印度洋夢幻國度，以玻璃般澄澈的海水、壯觀海底生態與浪漫水上別墅聞名全球。'],
+      ['MGL','496','蒙古','Mongolia','🇲🇳','亞洲',false,'烏蘭巴托',46.9,103.8,false,['藍天之國','戈壁沙漠','那達慕'],'廣袤無垠的草原與戈壁沙漠國度，人口密度居世界最低之列，保留傳統游牧生活與那達慕「男兒三藝」摔角射箭盛會。'],
+      ['MYA','104','緬甸','Myanmar','🇲🇲','亞洲',false,'奈比多',21.9,95.9,false,['萬塔之城','蒲甘佛塔','翡翠玉石'],'被譽為佛塔之國的東南亞古國，蒲甘平原上數千座日出佛塔與金碧輝煌的仰光大金塔令人驚嘆，亦盛產頂級翡翠與紅寶石。'],
+      ['NEP','524','尼泊爾','Nepal','🇳🇵','亞洲',false,'加德滿都',28.4,84.1,false,['聖母峰','徒步天堂','佛陀誕生地'],'世界十座最高峰有八座座落於此，包含海拔 8,848 公尺的聖母峰，既是全球登山健行者的夢想聖地，也是佛陀釋迦牟尼誕生地。'],
+      ['OMA','512','阿曼','Oman','🇴🇲','亞洲',false,'馬斯喀特',21.5,55.9,false,['乳香之路','峽灣沙漠','阿拉伯古堡'],'位於阿拉伯半島東南角的優雅蘇丹國，以歷史悠久的乳香貿易、壯麗的紅砂沙漠與峽灣地貌，以及濃厚傳統待客之道著稱。'],
+      ['PAK','586','巴基斯坦','Pakistan','🇵🇰','亞洲',false,'伊斯蘭馬巴德',30.4,69.3,false,['K2喬戈里峰','印度河文明','曲棍球強隊'],'坐擁世界第二高峰 K2 與壯觀的喀喇崑崙公路，孕育了古老的印度河文明，在奧運男子草地曲棍球史上曾多次摘金。'],
+      ['PLE','275','巴勒斯坦','Palestine','🇵🇸','亞洲',true,'拉姆安拉／耶路撒冷',31.9,35.2,true,['千年橄欖樹','歷史古城','非聯合國IOC'],'擁有深厚宗教與歷史底蘊的地中海東岸地區，包含伯利恆與希伯崙等千年古城，以手工刺繡與橄欖油文化見長，為聯合國觀察員國。'],
+      ['PHI','608','菲律賓','Philippines','🇵🇭','亞洲',false,'馬尼拉',12.9,121.8,false,['七千島嶼','宿霧潛水','體操奪金'],'由七千六百多座熱帶島嶼構成的群島國度，擁有巴拉望地下河、薄荷島巧克力山與世界級潛水勝地，人民熱情好客。'],
+      ['QAT','634','卡達','Qatar','🇶🇦','亞洲',false,'杜哈',25.3,51.2,true,['未來天際線','世界盃主辦','伊斯蘭藝術館'],'波斯灣半島上的現代化明珠，以貝聿銘設計的伊斯蘭藝術博物館與前衛建築天際線聞名，並成功舉辦 2022 國際足總世界盃。'],
+      ['KOR','410','南韓','Republic of Korea','🇰🇷','亞洲',false,'首爾',35.9,127.8,false,['K-Pop韓流','射箭夢之隊','科技創新'],'融合古老宮殿文化與全球流行浪潮的東亞強國，以 K-Pop、影視科技及半導體享譽世界，更是奧運射箭與跆拳道的王者。'],
+      ['KSA','682','沙烏地阿拉伯','Saudi Arabia','🇸🇦','亞洲',false,'利雅德',23.9,45.1,false,['紅海與沙漠','艾爾奧拉','能源重鎮'],'阿拉伯半島最大國家，坐擁廣闊的魯卜哈利沙漠與神秘的艾爾奧拉岩窟古城，並正積極推動現代文化與大型體育盛事轉型。'],
+      ['SGP','702','新加坡','Singapore','🇸🇬','亞洲',false,'新加坡',1.35,103.82,true,['花園城市','魚尾獅','國際樞紐'],'結合極致綠化與摩天大樓的東南亞城邦國家，以星耀樟宜、濱海灣花園與多元小販美食聞名，是全球重要的金融與航運中心。'],
+      ['SRI','144','斯里蘭卡','Sri Lanka','🇱🇰','亞洲',false,'可倫坡／斯里賈亞瓦德納普拉科特',7.9,80.8,false,['印度洋眼淚','錫蘭紅茶','獅子岩'],'被譽為「印度洋上的眼淚」，以香氣濃郁的錫蘭紅茶、雄偉的空中宮殿獅子岩、海上火車與豐富的野生大象生態令人著迷。'],
+      ['SYR','760','敘利亞','Syria','🇸🇾','亞洲',false,'大馬士革',34.8,39.0,false,['千年大馬士革','帕米拉遺跡','古文明交會'],'地中海東岸的古老國度，首都大馬士革被公認為人類持續居住最悠久的城市之一，境內保存了羅馬、拜占庭與伊斯蘭古蹟。'],
+      ['TJK','762','塔吉克','Tajikistan','🇹🇯','亞洲',false,'杜尚貝',38.9,71.3,false,['帕米爾高原','高山王國','柔道鏈球'],'超過九成國土為高山的「世界屋脊」國度，雄偉的帕米爾公路貫穿冰川與高山湖泊，展現純粹壯麗的中亞山岳風情。'],
+      ['THA','764','泰國','Thailand','🇹🇭','亞洲',false,'曼谷',15.9,100.9,false,['微笑之國','泰式料理','泰拳文化'],'以燦爛微笑與金碧輝煌寺廟聞名的東南亞旅遊勝地，結合曼谷都會魅力、清邁古城與普吉海島，酸辣鮮香的泰式料理風靡全球。'],
+      ['TLS','626','東帝汶','Timor-Leste','🇹🇱','亞洲',false,'帝力',-8.9,125.7,true,['21世紀首個新國','珊瑚三角','有機咖啡'],'2002 年正式獨立成為 21 世紀第一個誕生的主權國家，座落於海洋生物多樣性極高的珊瑚大三角，盛產高品質高山有機咖啡。'],
+      ['TKM','795','土庫曼','Turkmenistan','🇹🇲','亞洲',false,'阿什哈巴德',38.9,59.6,false,['汗血寶馬','地獄之門','白色大理石城'],'中亞卡拉庫姆沙漠上的神秘國度，以歷史傳奇名駒「阿哈爾捷金馬（汗血寶馬）」、燃燒數十年的達瓦札天然氣坑與全白大理石首都聞名。'],
+      ['UAE','784','阿拉伯聯合大公國','United Arab Emirates','🇦🇪','亞洲',false,'阿布達比',23.4,53.8,false,['哈里發塔','未來之都','謝赫扎耶德清真寺'],'由七個酋長國組成的海灣聯邦，匯聚世界最高建築杜拜哈里發塔、人工棕櫚島與阿布達比羅浮宮，將沙漠化為建築奇蹟。'],
+      ['UZB','860','烏茲別克','Uzbekistan','🇺🇿','亞洲',false,'塔什干',41.4,64.6,false,['絲路明珠','撒馬爾罕','拳擊強權'],'絲綢之路最璀璨的中心，撒馬爾罕、布哈拉與希瓦等古城以絕美的藍釉馬賽克圓頂建築聞名於世，近年在奧運拳擊表現耀眼。'],
+      ['VIE','704','越南','Vietnam','🇻🇳','亞洲',false,'河內',14.1,108.3,false,['下龍灣','河粉咖啡','會安古鎮'],'呈 S 形綿延於中南半島東岸的國度，擁有世界自然遺產下龍灣石灰岩奇景、韻味十足的會安古鎮與風靡全球的滴漏咖啡及牛肉河粉。'],
+      ['YEM','887','葉門','Yemen','🇾🇪','亞洲',false,'沙那',15.6,48.5,false,['索科特拉島','摩卡咖啡','泥磚摩天樓'],'阿拉伯半島南端的古老國度，擁有如外星世界般長滿龍血樹的索科特拉島、歷史悠久的摩卡咖啡發源港與世界遺產沙那古城。'],
+
+      // ==================== 歐洲 (50 國：49 聯合國 + 1 非聯合國) ====================
+      ['ALB','008','阿爾巴尼亞','Albania','🇦🇱','歐洲',false,'地拉那',41.2,20.2,false,['山鷹之國','阿爾巴尼亞蔚藍海岸','奧斯曼古城'],'位於巴爾幹半島西南的「山鷹之國」，坐擁清澈湛藍的愛奧尼亞海岸線，以及培拉特千窗之城等珍貴的奧斯曼時期世界遺產。'],
+      ['AND','020','安道爾','Andorra','🇦🇩','歐洲',false,'安道爾城',42.5,1.5,true,['庇里牛斯山','滑雪免稅','微型公國'],'鑲嵌於法國與西班牙之間庇里牛斯山谷中的迷你公國，以壯麗雪山、優質滑雪場與免稅購物天堂吸引歐洲各地旅人。'],
+      ['ARM','051','亞美尼亞','Armenia','🇦🇲','歐洲',false,'葉里溫',40.1,45.0,false,['亞拉拉特山','古老修道院','粉紅之城'],'高加索山脈南麓的古老文明國度，以遠眺亞拉拉特聖山的粉紅凝灰岩首都葉里溫、崖壁古修道院與精湛白蘭地酒工藝聞名。'],
+      ['AUT','040','奧地利','Austria','🇦🇹','歐洲',false,'維也納',47.5,14.6,false,['音樂之都','阿爾卑斯山','冬季奧運強權'],'孕育莫札特與貝多芬等古典樂大師的藝術國度，擁有華麗的維也納宮殿、如詩如畫的哈修塔特湖景與頂尖的高山滑雪實力。'],
+      ['AZE','031','亞塞拜然','Azerbaijan','🇦🇿','歐洲',false,'巴庫',40.1,47.6,false,['火焰之國','裡海明珠','現代地標'],'瀕臨世界最大內陸湖裡海的「火焰之國」，首都巴庫融合千年古城牆與前衛的火焰塔建築，並以泥火山地貌與柔道角力著稱。'],
+      ['BLR','112','白俄羅斯','Belarus','🇧🇾','歐洲',false,'明斯克',53.7,27.9,false,['歐洲之肺','白俄羅斯野牛','萬湖森林'],'東歐平原上的森林與湖泊之國，擁有歐洲最後一片原始低地森林比亞沃維耶扎，孕育珍稀的歐洲野牛與豐富體操傳統。'],
+      ['BEL','056','比利時','Belgium','🇧🇪','歐洲',false,'布魯塞爾',50.5,4.5,false,['歐盟總部','巧克力鬆餅','中世紀布魯日'],'歐洲心臟地帶，首都布魯塞爾為歐盟核心所在，並以世界頂級手工巧克力、修道院精釀啤酒、漫畫文化與童話古城布魯日聞名。'],
+      ['BIH','070','波士尼亞與赫塞哥維納','Bosnia and Herzegovina','🇧🇦','歐洲',false,'塞拉耶佛',43.9,17.7,false,['莫斯塔爾古橋','東西文化交會','1984冬奧'],'巴爾幹半島上的文化十字路口，首都塞拉耶佛曾主辦 1984 冬季奧運，莫斯塔爾的優雅石拱橋更是東西方文明交融的經典象徵。'],
+      ['BUL','100','保加利亞','Bulgaria','🇧🇬','歐洲',false,'索菲亞',42.7,25.5,false,['玫瑰王國','優格發源','里拉修道院'],'坐擁黑海風光與巴爾幹山脈的東歐古國，以出產全球頂級玫瑰精油的「玫瑰谷」、天然優格文化與壯麗的里拉修道院聞名。'],
+      ['CRO','191','克羅埃西亞','Croatia','🇭🇷','歐洲',false,'薩格勒布',45.1,15.2,false,['亞得里亞海明珠','十六湖公園','球類強國'],'擁有上千座島嶼與絕美亞得里亞海海岸線的國度，杜布羅夫尼克古城與普利特維采十六湖宛如仙境，足球與水球實力驚人。'],
+      ['CYP','196','賽普勒斯','Cyprus','🇨🇾','歐洲',false,'尼科西亞',35.1,33.4,true,['愛神誕生地','地中海陽光','古希臘遺跡'],'地中海東部的陽光島國，神話中愛神阿芙蘿黛蒂的誕生之地，結合蔚藍海灘、千年古希臘劇場與鮮美烤哈羅米起司。'],
+      ['CZE','203','捷克','Czechia','🇨🇿','歐洲',false,'布拉格',49.8,15.5,false,['百塔之城','波希米亞水晶','皮爾森啤酒'],'中歐最具童話氛圍的國度，首都布拉格以查理大橋與哥德式尖塔聞名，更是現代皮爾森拉格啤酒與波希米亞水晶工藝的發源地。'],
+      ['DEN','208','丹麥','Denmark','🇩🇰','歐洲',false,'哥本哈根',56.3,9.5,false,['安徒生童話','樂高積木','自行車王國'],'北歐設計美學與「Hygge」幸福生活代表，孕育安徒生童話與風靡全球的樂高積木，並以領先世界的風力發電與單車文化著稱。'],
+      ['EST','233','愛沙尼亞','Estonia','🇪🇪','歐洲',false,'塔林',58.6,25.0,false,['數位國家先驅','塔林古城','波羅的海'],'全球數位化程度最高的波羅的海國度，首創電子居民制度與線上投票，首都塔林則保存了歐洲最完整的中世紀童話老城。'],
+      ['FIN','246','芬蘭','Finland','🇫🇮','歐洲',false,'赫爾辛基',61.9,25.7,false,['千湖之國','聖誕老人村','極光桑拿'],'蟬聯多次世界最幸福國家的北歐明珠，境內擁有超過十八萬座湖泊，並以拉普蘭極光、聖誕老人故鄉與正宗芬蘭浴文化聞名。'],
+      ['FRA','250','法國','France','🇫🇷','歐洲',false,'巴黎',46.2,2.2,false,['艾菲爾鐵塔','法式美饌','現代奧運之父'],'現代奧林匹克之父古柏坦的故鄉與 2024 巴黎奧運主辦國，從羅浮宮藝術殿堂、普羅旺斯薰衣草到高級訂製與葡萄酒皆引領世界。'],
+      ['GEO','268','喬治亞','Georgia','🇬🇪','歐洲',false,'提比里斯',42.3,43.4,false,['葡萄酒發源地','高加索雪山','陶甕釀酒'],'擁有八千年歷史的「世界葡萄酒發源地」，至今仍保留獨特的地下陶甕釀酒法，背靠壯麗的高加索雪峰，熱情好客且柔道實力出眾。'],
+      ['GER','276','德國','Germany','🇩🇪','歐洲',false,'柏林',51.2,10.5,false,['精密工業','新天鵝堡','啤酒節'],'歐洲經濟與工程技術引擎，以精密汽車製造、童話般的新天鵝堡、慕尼黑十月啤酒節及深厚的哲學與古典音樂底蘊享譽全球。'],
+      ['GBR','826','英國','Great Britain','🇬🇧','歐洲',false,'倫敦',55.4,-3.4,false,['現代運動搖籃','大笨鐘','哈利波特'],'眾多現代運動（如足球、網球、高爾夫）的規則發源地，融合倫敦百年劇院、蘇格蘭高地風光與引領全球的流行音樂及文學文化。'],
+      ['GRE','300','希臘','Greece','🇬🇷','歐洲',false,'雅典',39.1,21.8,false,['奧林匹克發源地','雅典衛城','聖托里尼'],'西方哲學、民主制度與古代及首屆現代奧林匹克運動會的誕生地，擁有壯麗的帕德嫩神廟與愛琴海藍白相間的浪漫群島。'],
+      ['HUN','348','匈牙利','Hungary','🇭🇺','歐洲',false,'布達佩斯',47.2,19.5,false,['多瑙河明珠','溫泉之都','魔術方塊發明'],'多瑙河貫穿而成的首都布達佩斯夜景璀璨迷人，擁有百年歷史的溫泉浴場、發明魔術方塊的巧思，以及強大的水球與游泳實力。'],
+      ['ISL','352','冰島','Iceland','🇮🇸','歐洲',false,'雷克雅維克',64.9,-19.0,false,['冰與火之國','地熱溫泉','極光瀑布'],'座落於歐亞與美洲板塊交界的北大西洋火山島，擁有藍湖地熱溫泉、壯觀冰川黑沙灘與璀璨極光，幾乎全面採用再生能源發電。'],
+      ['IRL','372','愛爾蘭','Ireland','🇮🇪','歐洲',false,'都柏林',53.1,-7.7,false,['翡翠島','莫赫懸崖','踢踏舞文學'],'因四季翠綠草原而獲譽「翡翠島」，以壯觀的莫赫懸崖、熱鬧的都柏林酒館音樂、多位諾貝爾文學獎作家及科技歐洲總部聞名。'],
+      ['ISR','376','以色列','Israel','🇮🇱','歐洲',false,'耶路撒冷',31.0,34.9,true,['歷史聖城','新創之國','滴灌科技'],'匯聚三大一神教歷史古蹟的中東地中海國度，並以全球極高比例的科技新創企業、農業沙漠滴灌技術與資安研發能力著稱。'],
+      ['ITA','380','義大利','Italy','🇮🇹','歐洲',false,'羅馬',41.9,12.6,false,['文藝復興','世界遺產最多','義式美食'],'擁有全球最多聯合國世界遺產的藝術之邦，從羅馬競技場、威尼斯水都到佛羅倫斯文藝復興瑰寶，義式料理、超跑與時尚皆享譽全球。'],
+      ['KOS','383','科索沃','Kosovo','🇽🇰','歐洲',true,'普里斯提納',42.6,20.9,true,['歐洲最年輕國家','柔道奪金傳奇','非聯合國IOC'],'位於巴爾幹半島中心、人口結構極為年輕的新興國家，雖然尚未加入聯合國，卻在奧運女子柔道項目屢次勇奪金牌寫下傳奇。'],
+      ['LAT','428','拉脫維亞','Latvia','🇱🇻','歐洲',false,'里加',56.9,24.6,false,['新藝術建築','波羅的海','雪車強隊'],'波羅的海三國居中之地，首都里加擁有歐洲最密集華麗的新藝術風格建築群，且超過半數國土覆蓋森林，亦是冬季雪車強國。'],
+      ['LIE','438','列支敦斯登','Liechtenstein','🇱🇮','歐洲',false,'瓦都茲',47.16,9.55,true,['阿爾卑斯袖珍國','山巔城堡','郵票王國'],'夾在瑞士與奧地利之間的雙重內陸袖珍公國，以懸崖上的瓦都茲城堡、精美收藏郵票及極高的人均冬季奧運獎牌數聞名。'],
+      ['LTU','440','立陶宛','Lithuania','🇱🇹','歐洲',false,'維爾紐斯',55.2,23.9,false,['籃球狂熱國','波羅的海琥珀','特拉凱水堡'],'波羅的海三國面積最大者，擁有湖中紅磚特拉凱城堡與世界知名的波羅的海琥珀工藝，籃球更是全國上下熱愛的「第二宗教」。'],
+      ['LUX','442','盧森堡','Luxembourg','🇱🇺','歐洲',false,'盧森堡市',49.8,6.1,true,['大公國','免費大眾運輸','歐洲金融中心'],'世界上僅存的主權大公國，建於深邃峽谷與古堡防禦工事之上，更是全球首個實現全國公共運輸全面免費的富裕金融重鎮。'],
+      ['MLT','470','馬爾他','Malta','🇲🇹','歐洲',false,'瓦萊塔',35.9,14.4,true,['騎士團古城','地中海藍窗','巨石神廟'],'地中海中心的蜂蜜色石灰岩群島國度，擁有比金字塔還古老的史前巨石神廟、瓦萊塔巴洛克古城與絕美的科米諾藍湖。'],
+      ['MDA','498','摩爾多瓦','Moldova','🇲🇩','歐洲',false,'基希涅夫',47.4,28.4,false,['地下酒城','黑土丘陵','葡萄園之國'],'東歐的葡萄酒秘境，擁有列入金氏世界紀錄、綿延超過兩百公里的米列什蒂米奇地下酒窖，全國遍布迷人的丘陵葡萄園。'],
+      ['MON','492','摩納哥','Monaco','🇲🇨','歐洲',false,'摩納哥',43.73,7.42,true,['F1街道賽','蒙地卡羅','世界第二小國'],'瀕臨地中海蔚藍海岸的奢華微型公國，面積僅約兩平方公里，以蒙地卡羅傳奇 F1 街道賽道、豪華遊艇港與海洋博物館聞名全球。'],
+      ['MNE','499','蒙特內哥羅','Montenegro','🇲🇪','歐洲',false,'波德戈里察',42.7,19.4,true,['黑山之國','科托爾峽灣','亞得里亞海'],'意為「黑山」的巴爾幹絕美山海國度，擁有如北歐峽灣般深邃迷人的科托爾灣、中世紀海岸古城與險峻的塔拉河大峽谷。'],
+      ['NED','528','荷蘭','Netherlands','🇳🇱','歐洲',false,'阿姆斯特丹',52.1,5.3,false,['風車鬱金香','運河單車','競速滑冰王國'],'以與海爭地的精湛水利工程聞名的低地之國，擁有如畫的鬱金香花田、阿姆斯特丹運河與單車日常，更是冬奧競速滑冰超級霸主。'],
+      ['MKD','807','北馬其頓','North Macedonia','🇲🇰','歐洲',false,'史高比耶',41.6,21.7,false,['奧赫里德湖','巴爾幹山岳','古羅馬遺跡'],'巴爾幹半島內陸山國，坐擁歐洲最古老、最深邃且名列自然與文化雙遺產的奧赫里德湖，以及融合拜占庭與奧斯曼風情的古城。'],
+      ['NOR','578','挪威','Norway','🇳🇴','歐洲',false,'奧斯陸',60.5,8.5,false,['絕美峽灣','冬奧金牌霸主','午夜太陽'],'擁有壯闊冰河峽灣、壯麗極光與夏季午夜太陽的北歐王國，同時也是冬季奧林匹克運動會歷史總獎牌數高居世界第一的冰雪王者。'],
+      ['POL','616','波蘭','Poland','🇵🇱','歐洲',false,'華沙',51.9,19.1,false,['蕭邦故鄉','克拉科夫古城','維利奇卡鹽礦'],'孕育鋼琴詩人蕭邦與科學家哥白尼、居禮夫人的中歐大國，擁有迷人的克拉科夫老城、神秘的地下鹽礦教堂與豐盛波蘭餃子美食。'],
+      ['POR','620','葡萄牙','Portugal','🇵🇹','歐洲',false,'里斯本',39.4,-8.2,false,['大航海起點','葡式蛋撻','法朵音樂'],'位於歐洲大陸最西端的大航海時代先驅，擁有里斯本懷舊黃色電車、波爾圖藍白瓷磚與波特酒、深情法朵民謠及世界級衝浪巨浪。'],
+      ['ROU','642','羅馬尼亞','Romania','🇷🇴','歐洲',false,'布加勒斯特',45.9,25.0,false,['外西凡尼亞','喀爾巴阡山','體操傳奇'],'以神秘的德古拉城堡、絕美的喀爾巴阡盤山公路與多瑙河三角洲聞名，並誕生了奧運史上首位獲得滿分 10 分的體操名將柯曼妮奇。'],
+      ['RUS','643','俄羅斯','Russia','🇷🇺','歐洲',false,'莫斯科',61.5,105.3,false,['世界面積最大','西伯利亞鐵路','芭蕾交響樂'],'橫跨歐亞兩洲十一個時區的世界最大國家，擁有紅場聖瓦西里大教堂、深邃的貝加爾湖，以及享譽全球的古典芭蕾、文學與音樂傳統。'],
+      ['SMR','674','聖馬利諾','San Marino','🇸🇲','歐洲',false,'聖馬利諾市',43.94,12.45,true,['最古老共和國','提塔諾山三塔','國中國'],'完全被義大利環繞的袖珍山國，建於西元 301 年被公認為世界現存最古老的共和國，三座中世紀山巔古塔俯瞰亞得里亞海景致壯觀。'],
+      ['SRB','688','塞爾維亞','Serbia','🇷🇸','歐洲',false,'貝爾格勒',44.0,21.0,false,['多瑙河要衝','網球與籃球','特斯拉故鄉'],'多瑙河與薩瓦河交會的巴爾幹樞紐，是交流電之父尼古拉·特斯拉的族裔故鄉，近年在網球、籃球、水球與排球皆位居世界頂尖。'],
+      ['SVK','703','斯洛伐克','Slovakia','🇸🇰','歐洲',false,'布拉提斯拉瓦',48.7,19.7,false,['城堡密度之冠','高塔特拉山','冰球強國'],'中歐山岳與城堡之國，人均擁有城堡與莊園數量居世界前茅，擁有壯觀的高塔特拉雪峰、數千座溶洞以及熱血的冰上曲棍球文化。'],
+      ['SLO','705','斯洛維尼亞','Slovenia','🇸🇮','歐洲',false,'盧比安納',46.2,14.9,false,['布萊德湖','綠色心臟','自行車強權'],'被譽為「歐洲綠色心臟」的阿爾卑斯小國，湖心教堂矗立的布萊德湖與壯觀鐘乳石洞宛如仙境，近年更稱霸環法等國際自由車大賽。'],
+      ['ESP','724','西班牙','Spain','🇪🇸','歐洲',false,'馬德里',40.5,-3.7,false,['高第聖家堂','佛朗明哥','伊比利火腿'],'充滿陽光與熱情的伊比利半島大國，擁有巴塞隆納高第建築奇蹟、阿爾罕布拉宮、熱情佛朗明哥舞與風靡全球的足球及海鮮燉飯。'],
+      ['SWE','752','瑞典','Sweden','🇸🇪','歐洲',false,'斯德哥爾摩',60.1,18.6,false,['諾貝爾獎','北歐極簡設計','群島之都'],'頒發諾貝爾獎的北歐創新重鎮，孕育了 IKEA、Spotify 與極簡生活美學，首都斯德哥爾摩建於十四座島嶼之上，展現極致人文與自然和諧。'],
+      ['SUI','756','瑞士','Switzerland','🇨🇭','歐洲',false,'伯恩',46.8,8.2,false,['國際奧會總部','阿爾卑斯雪山','精密製錶'],'國際奧林匹克委員會（IOC）總部洛桑所在，以壯觀的馬特洪峰與少女峰鐵道、百年精密機械腕錶、頂級巧克力與永久中立傳統著稱。'],
+      ['TUR','792','土耳其','Türkiye','🇹🇷','歐洲',false,'安卡拉',38.9,35.2,false,['橫跨歐亞','卡帕多奇亞熱氣球','伊斯坦堡'],'博斯普魯斯海峽串聯歐亞兩大洲的文明橋樑，從伊斯坦堡壯麗清真寺、卡帕多奇亞奇岩熱氣球到棉花堡溫泉，每處皆如史詩畫卷。'],
+      ['UKR','804','烏克蘭','Ukraine','🇺🇦','歐洲',false,'基輔',48.4,31.2,false,['歐洲糧倉','向日葵大地','田徑體操名將'],'擁有肥沃黑土與無垠金色麥田及向日葵花海的「歐洲糧倉」，首都基輔擁有千年金色圓頂教堂，並在撐竿跳、拳擊與擊劍人才輩出。'],
+
+      // ==================== 非洲 (54 國：全部為聯合國會員國) ====================
+      ['ALG','012','阿爾及利亞','Algeria','🇩🇿','非洲',false,'阿爾及爾',28.0,1.7,false,['非洲面積最大','撒哈拉綠洲','地中海白城'],'非洲陸地面積最大的國家，超過八成國土為壯闊的撒哈拉沙漠與史前岩畫秘境，北岸則擁有陽光燦爛的地中海白色之城阿爾及爾。'],
+      ['ANG','024','安哥拉','Angola','🇦🇴','非洲',false,'魯安達',-11.2,17.9,false,['大西洋海岸','卡蘭杜拉瀑布','森巴之源'],'非洲西南部的資源大國，擁有氣勢磅礴的卡蘭杜拉大瀑布、壯觀的猴麵包樹景觀與奔放的基宗巴音樂舞蹈文化。'],
+      ['BEN','204','貝南','Benin','🇧🇯','非洲',false,'波多諾伏',9.3,2.3,false,['水上威尼斯','達荷美王國','西非文化'],'西非歷史悠久的文化之邦，以數百年歷史的岡維埃水上村落、達荷美王國遺址以及深具影響力的傳統藝術與音樂聞名。'],
+      ['BOT','072','波札那','Botswana','🇧🇼','非洲',false,'嘉柏隆里',-22.3,24.7,false,['奧卡萬戈三角洲','天然鑽石','野生動物天堂'],'南部非洲的生態保育模範，擁有世界罕見的內陸沼澤奇觀奧卡萬戈三角洲與龐大非洲象群，同時也是世界頂級天然鑽石產地。'],
+      ['BUR','854','布吉納法索','Burkina Faso','🇧🇫','非洲',false,'瓦加杜古',12.2,-1.6,false,['正直者之國','非洲電影節','西非工藝'],'國名意為「正直者之國」的西非內陸國度，首都瓦加杜古每兩年舉辦非洲最盛大的泛非電影電視節，木雕與織布工藝別具特色。'],
+      ['BDI','108','蒲隆地','Burundi','🇧🇮','非洲',false,'基特加',-3.4,29.9,true,['非洲之心','坦干伊喀湖','皇家鼓樂'],'座落於東非大裂谷心臟地帶的青翠丘陵國度，瀕臨世界第二深的坦干伊喀湖，其震撼人心的皇家擊鼓儀式被列入人類非物質文化遺產。'],
+      ['CPV','132','維德角','Cabo Verde','🇨🇻','非洲',false,'培亞',16.0,-24.0,true,['大西洋火山群島','莫爾納民謠','衝浪天堂'],'位於西非外海的大西洋十座火山島組成的群島國家，融合非洲與葡萄牙風情，以深情迷人的莫爾納民謠與絕佳風帆衝浪條件著稱。'],
+      ['CMR','120','喀麥隆','Cameroon','🇨🇲','非洲',false,'雅溫德',7.4,12.4,false,['非洲縮影','不屈雄獅','喀麥隆火山'],'因囊括雨林、草原、沙漠、高山與海灘而被譽為「微型非洲」，其國家足球隊「不屈雄獅」在非洲足壇與奧運史上屢創佳績。'],
+      ['CAF','140','中非共和國','Central African Republic','🇨🇫','非洲',false,'班基',6.6,20.9,false,['非洲中心','低地大猩猩','熱帶森林'],'地處非洲大陸地理中心，境內的桑加河流域擁有原始熱帶雨林，是瀕危西部低地大猩猩與森林象的重要棲息家園。'],
+      ['CHA','148','查德','Chad','🇹🇩','非洲',false,'恩將納',15.5,18.7,false,['撒哈拉明珠','恩內迪高原','查德湖'],'橫跨撒哈拉沙漠與薩赫勒草原的中非內陸國，以令人屏息的恩內迪天然石拱地貌與沙漠奇蹟湖泊烏尼安加湖群令人驚嘆。'],
+      ['COM','174','葛摩','Comoros','🇰🇲','非洲',false,'莫洛尼',-11.6,43.3,true,['香料群島','依蘭香精','卡爾塔拉火山'],'莫三比克海峽北端的火山島國，因盛產頂級依蘭精油、香草與丁香而被譽為「香水群島」，擁有壯觀的活火山與活化石腔棘魚海域。'],
+      ['CGO','178','剛果共和國','Congo','🇨🇬','非洲',false,'布拉薩維爾',-0.2,15.8,false,['剛果河畔','赤道雨林','薩普時尚'],'橫跨赤道、森林覆蓋率極高的中非國度，首都布拉薩維爾與對岸金夏沙隔剛果河相望，並以極具創意的「薩普（Sapeurs）」紳士時尚文化聞名。'],
+      ['CIV','384','象牙海岸','Côte d\'Ivoire','🇨🇮','非洲',false,'雅穆蘇克羅',7.5,-5.5,false,['世界最大可可產國','非洲足球強權','大聖殿'],'全球最大的可可豆生產國，撐起全世界巧克力產業的命脈，同時在非洲足壇人才輩出，並擁有世界最大的和平聖母大教堂。'],
+      ['COD','180','剛果民主共和國','DR Congo','🇨🇩','非洲',false,'金夏沙',-4.0,21.8,false,['剛果盆地雨林','維龍加火山','山地大猩猩'],'非洲面積第二大國，擁有僅次於亞馬遜的世界第二大熱帶雨林、珍稀的霍加狓與山地大猩猩，以及舉世聞名的倫巴音樂文化。'],
+      ['DJI','262','吉布地','Djibouti','🇩🇯','非洲',false,'吉布地市',11.8,42.6,true,['紅海咽喉','阿薩勒鹽湖','地質奇觀'],'扼守紅海與亞丁灣戰略要衝的非洲之角小國，境內阿薩勒湖為非洲陸地最低點，呈現雪白鹽灘與藍綠湖水交織的震撼地景。'],
+      ['EGY','818','埃及','Egypt','🇪🇬','非洲',false,'開羅',26.8,30.8,false,['吉薩金字塔','尼羅河文明','紅海潛水'],'五千年法老文明的永恆見證，從宏偉的吉薩金字塔、人面獅身像、帝王谷神廟到蘇伊士運河與色彩斑斕的紅海珊瑚礁皆令人神往。'],
+      ['GEQ','226','赤道幾內亞','Equatorial Guinea','🇬🇶','非洲',false,'馬拉博',1.65,10.26,true,['西班牙語非洲國','比奧科火山島','熱帶雨林'],'非洲唯一以西班牙語為官方語言的國家，由大陸地區與幾內亞灣中風景秀麗的比奧科火山島組成，擁有豐富熱帶靈長類生態。'],
+      ['ERI','232','厄利垂亞','Eritrea','🇪🇷','非洲',false,'阿斯瑪拉',15.2,39.8,false,['紅海長岸','現代主義古城','單車長跑'],'瀕臨紅海的東非國度，首都阿斯瑪拉以保存完好的義式現代主義建築名列世界遺產，同時盛產世界級自行車與長跑運動好手。'],
+      ['SWZ','748','史瓦帝尼','Eswatini','🇸🇿','非洲',false,'墨巴本',-26.5,31.5,true,['南部非洲王國','蘆葦節傳統','犀牛保護區'],'南部非洲保留傳統君主制的袖珍山國，以莊嚴熱鬧的蘆葦節文化慶典、友善的人民及極具成效的黑犀牛與白犀牛自然保護區聞名。'],
+      ['ETH','231','衣索比亞','Ethiopia','🇪🇹','非洲',false,'阿迪斯阿貝巴',9.1,40.5,false,['咖啡發源地','長跑王國','人類搖籃'],'全球阿拉比卡咖啡的誕生故鄉與古人類化石「露西」出土之地，坐擁拉利貝拉岩石教堂，更孕育了無數傳奇奧運馬拉松冠軍。'],
+      ['GAB','266','加彭','Gabon','🇬🇦','非洲',false,'自由市',-0.8,11.6,false,['赤道綠色國度','衝浪河馬','原始海岸'],'國土近九成為熱帶雨林的生態寶庫，在洛安果國家公園甚至能目睹大象與河馬漫步於大西洋沙灘上的世界罕見自然奇景。'],
+      ['GAM','270','甘比亞','Gambia','🇬🇲','非洲',false,'班竹',13.4,-15.3,true,['微笑海岸','甘比亞河','賞鳥天堂'],'非洲大陸面積最小的國家，國土沿著蜿蜒的甘比亞河延伸，以熱情笑容獲稱「非洲微笑海岸」，也是超過五百種鳥類的賞鳥天堂。'],
+      ['GHA','288','迦納','Ghana','🇬🇭','非洲',false,'阿克拉',7.9,-1.0,false,['黃金海岸','肯特織布','西非友善國'],'西非歷史悠久的「黃金海岸」，以色彩斑斕、富含寓意的傳統肯特布（Kente）、優質可可與熱情奔放的高生活音樂文化聞名。'],
+      ['GUI','324','幾內亞','Guinea','🇬🇳','非洲',false,'柯那克里',9.9,-9.7,false,['西非水塔','富塔賈隆高原','鋁土礦重鎮'],'尼日河、塞內加爾河與甘比亞河三大西非巨川的發源地，因此享有「西非水塔」美譽，並擁有世界最豐富的鋁土礦蘊藏與非洲鼓樂傳統。'],
+      ['GBS','624','幾內亞比索','Guinea-Bissau','🇬🇼','非洲',false,'比索',11.8,-15.2,true,['比熱戈斯群島','腰果之鄉','紅樹林濕地'],'大西洋沿岸的西非小國，外海的比熱戈斯群島被列為聯合國生物圈保護區，能見到罕見的鹹水河馬，並以優質腰果出口聞名。'],
+      ['KEN','404','肯亞','Kenya','🇰🇪','非洲',false,'奈洛比',-0.02,37.9,false,['動物大遷徙','馬賽馬拉','長跑帝國'],'東非野生動物王國，每年馬賽馬拉草原上百萬頭角馬渡河的大遷徙震撼全球，同時也是稱霸奧運中長距離田徑賽場的長跑霸主。'],
+      ['LES','426','賴索托','Lesotho','🇱🇸','非洲',false,'馬賽魯',-29.6,28.2,true,['天空王國','全境高原','巴索托毛毯'],'全球唯一全境海拔皆超過一千公尺的「天空王國」，完全被南非環繞，境內崇山峻嶺甚至冬季可滑雪，人民披戴圖騰毛毯獨具風采。'],
+      ['LBR','430','賴比瑞亞','Liberia','🇱🇷','非洲',false,'蒙羅維亞',6.4,-9.4,false,['自由之地','薩波國家公園','西非海岸'],'非洲最古老的現代共和國，國名意為「自由之地」，擁有西非保存最完整的原始低地熱帶雨林之一，蘊藏珍稀的倭河馬生態。'],
+      ['LBA','434','利比亞','Libya','🇱🇾','非洲',false,'的黎波里',26.3,17.2,false,['撒哈拉古城','大萊普提斯','地中海長岸'],'擁有非洲最長地中海海岸線的北非大國，境內的古羅馬名城大萊普提斯遺跡宏偉壯觀，撒哈拉深處更有如明珠般的綠洲湖泊。'],
+      ['MAD','450','馬達加斯加','Madagascar','🇲🇬','非洲',false,'安塔那那利佛',-18.8,46.9,false,['狐猴故鄉','猴麵包樹大道','世界第四大島'],'與非洲大陸分離逾億年的生態方舟，境內超過八成動植物為全球獨有，狐猴、變色龍與黃昏下的猴麵包樹大道如夢似幻。'],
+      ['MAW','454','馬拉威','Malawi','🇲🇼','非洲',false,'里朗威',-13.3,34.3,false,['非洲溫暖之心','馬拉威湖','慈鯛天堂'],'因人民極度友善而獲譽「非洲溫暖之心」，國土近三分之一為澄澈如海的馬拉威湖，棲息著全球種類最豐富的淡水慈鯛魚群。'],
+      ['MLI','466','馬利','Mali','🇲🇱','非洲',false,'巴馬科',17.6,-4.0,false,['傳奇廷巴克圖','傑內大清真寺','沙漠藍調'],'古馬利帝國輝煌所在，傳奇學府古城廷巴克圖與世界最大泥磚建築傑內大清真寺名聞遐邇，更是享譽國際的「沙漠藍調」音樂發源地。'],
+      ['MTN','478','茅利塔尼亞','Mauritania','🇲🇷','非洲',false,'諾克少',21.0,-10.9,false,['撒哈拉之眼','鐵礦火車','古老圖書館'],'從太空清晰可見的巨型同心圓地質奇觀「撒哈拉之眼」所在，並以長達兩公里的沙漠鐵礦列車與古城欣蓋提千年手抄本圖書館著稱。'],
+      ['MRI','480','模里西斯','Mauritius','🇲🇺','非洲',false,'路易港',-20.3,57.55,true,['海底瀑布奇景','七色土','渡渡鳥故鄉'],'印度洋西南方的熱帶天堂，以視覺震撼的「海底瀑布」幻象、自然形成的七色土奇景與融合印度、非洲、法式與華人的多元文化聞名。'],
+      ['MAR','504','摩洛哥','Morocco','🇲🇦','非洲',false,'拉巴特',31.8,-7.1,false,['藍色山城','撒哈拉駝隊','馬拉喀什'],'色彩最濃烈的北非王國，從舍夫沙萬的夢幻藍巷、馬拉喀什香料市集、菲斯千年皮革染坊到撒哈拉金黃沙丘，處處充滿異國魔力。'],
+      ['MOZ','508','莫三比克','Mozambique','🇲🇿','非洲',false,'馬布多',-18.7,35.5,false,['印度洋珊瑚岸','巴扎魯托群島','葡語東非'],'擁有兩千五百公里印度洋絕美海岸線的東南非國度，巴扎魯托群島的白沙與藍海是儒艮與鯨鯊棲息地，並以鮮美烤蝦料理聞名。'],
+      ['NAM','516','納米比亞','Namibia','🇳🇦','非洲',false,'溫荷克',-22.9,18.5,false,['紅色沙丘','死亡谷','暗空觀星'],'地球上最古老的納米布沙漠與大西洋在此直接相遇，蘇絲斯黎高聳的橘紅沙丘、千年枯木死亡谷與零光害璀璨銀河令人終生難忘。'],
+      ['NIG','562','尼日','Niger','🇳🇪','非洲',false,'尼阿美',17.6,8.1,false,['阿加德茲古城','撒哈拉岩畫','艾爾山脈'],'橫跨撒哈拉南緣的西非大國，曾為跨撒哈拉商隊重鎮的阿加德茲古城保留獨特泥磚宣禮塔，並以精緻圖阿雷格銀飾工藝聞名。'],
+      ['NGR','566','奈及利亞','Nigeria','🇳🇬','非洲',false,'阿布賈',9.1,8.7,false,['非洲第一人口大國','奈萊塢影業','Afrobeats音樂'],'非洲人口最多且最具活力的經濟文化巨頭，其「奈萊塢（Nollywood）」電影產量居全球前茅，Afrobeats 流行音樂更席捲全世界。'],
+      ['RWA','646','盧安達','Rwanda','🇷🇼','非洲',false,'基加利',-1.9,29.9,true,['千丘之國','山地大猩猩','非洲最整潔首都'],'被譽為「千丘之國」的東非綠色高地，首都基加利以極致整潔與永續治理著稱，火山國家公園更是近距離觀察山地大猩猩的聖地。'],
+      ['STP','678','聖多美普林西比','São Tomé and Príncipe','🇸🇹','非洲',false,'聖多美',0.2,6.6,true,['赤道巧克力島','巨犬峰奇岩','大西洋秘境'],'座落於幾內亞灣赤道線上的雙島國度，以如利劍直插雲霄的火山岩柱「大犬峰」、原始海灘與歷史悠久的頂級有機可可莊園著稱。'],
+      ['SEN','686','塞內加爾','Senegal','🇸🇳','非洲',false,'達卡',14.5,-14.5,false,['玫瑰粉紅湖','特蘭加好客精神','西非門戶'],'位於非洲大陸最西端，以如草莓奶昔般夢幻的雷特巴粉紅鹽湖、盛行的傳統摔角與「特蘭加（Teranga）」熱情好客文化聞名。'],
+      ['SEY','690','塞席爾','Seychelles','🇸🇨','非洲',false,'維多利亞',-4.6,55.5,true,['花崗岩海灘','海椰子','亞達伯拉巨龜'],'印度洋上由一百多座花崗岩與珊瑚島組成的夢幻國度，擁有全世界最上鏡的巨石沙灘、奇特的海椰子果實與百年巨型陸龜。'],
+      ['SLE','694','獅子山','Sierra Leone','🇸🇱','非洲',false,'自由城',8.5,-11.8,false,['大西洋金灘','黑猩猩保護區','自由城'],'西非大西洋沿岸的熱帶山海國度，群山直落碧海的白沙海灘極為壯觀，首都自由城承載著解放奴隸重獲自由的歷史印記。'],
+      ['SOM','706','索馬利亞','Somalia','🇸🇴','非洲',false,'摩加迪休',5.2,46.2,false,['非洲之角','非洲大陸最長海岸','詩歌之國'],'雄踞非洲之角，擁有非洲大陸最長的印度洋與亞丁灣海岸線，並以流傳千年的口述詩歌傳統、乳香貿易與海上航海史聞名。'],
+      ['RSA','710','南非','South Africa','🇿🇦','非洲',false,'普勒托利亞／開普敦',-30.6,22.9,false,['彩虹之國','桌山好望角','克魯格公園'],'融合多元族群與壯麗山海的「彩虹之國」，坐擁開普敦桌山、兩洋交會的好望角、非洲五霸野生動物保護區及世界級葡萄美酒。'],
+      ['SSD','728','南蘇丹','South Sudan','🇸🇸','非洲',false,'朱巴',6.9,31.3,false,['全球最年輕聯合國成員','白尼羅河濕地','籃球新星'],'2011 年獨立成為聯合國第 193 個最新正式會員國，擁有廣袤的白尼羅河蘇德大濕地，其國家男籃隊近年在奧運賽場大放異彩。'],
+      ['SUD','729','蘇丹','Sudan','🇸🇩','非洲',false,'喀土穆',12.9,30.2,false,['麥羅埃金字塔','青白尼羅河匯流','努比亞古文明'],'青尼羅河與白尼羅河於首都喀土穆交匯奔流，境內古努比亞王國留下的麥羅埃金字塔群數量甚至比埃及還要多，充滿神秘魅力。'],
+      ['TAN','834','坦尚尼亞','Tanzania','🇹🇿','非洲',false,'杜篤瑪',-6.4,34.9,false,['吉力馬札羅山','塞倫蓋提','桑吉巴香料島'],'坐擁非洲最高峰吉力馬札羅雪山、壯闊的塞倫蓋提國家公園與恩戈羅恩戈羅火山口，外海更有充滿阿拉伯風情的桑吉巴香料島。'],
+      ['TOG','768','多哥','Togo','🇹🇬','非洲',false,'洛美',8.6,0.8,false,['西非狹長走廊','古塔馬庫泥堡','椰林海灘'],'呈南北狹長形的西非海岸小國，北部的庫塔馬庫泥土堡壘村落被列為世界文化遺產，展現人與自然和諧共生的建築智慧。'],
+      ['TUN','788','突尼西亞','Tunisia','🇹🇳','非洲',false,'突尼斯',33.9,9.5,false,['古迦太基','藍白小鎮','星際大戰取景地'],'地中海南岸的歷史瑰寶，擁有古迦太基遺址、如希臘般浪漫的西迪布賽義德藍白小鎮，以及成為《星際大戰》經典場景的撒哈拉洞穴屋。'],
+      ['UGA','800','烏干達','Uganda','🇺🇬','非洲',false,'坎帕拉',1.4,32.3,false,['非洲明珠','維多利亞湖','黑猩猩與大猩猩'],'被邱吉爾盛讚為「非洲明珠」的赤道高原國度，坐擁尼羅河源頭維多利亞湖，更是全球少數能同時追蹤野生黑猩猩與山地大猩猩之地。'],
+      ['ZAM','894','尚比亞','Zambia','🇿🇲','非洲',false,'路沙卡',-13.1,27.8,false,['維多利亞瀑布','魔鬼泳池','徒步獵遊發源'],'世界三大瀑布之一「維多利亞瀑布」所在，旱季時瀑布頂端的天然岩池「魔鬼泳池」驚險壯觀，同時也是非洲徒步野生動物觀察發源地。'],
+      ['ZIM','716','辛巴威','Zimbabwe','🇿🇼','非洲',false,'哈拉雷',-19.0,29.2,false,['大辛巴威石城','維多利亞瀑布','南部非洲高原'],'國名源自中世紀壯觀的無灰漿石頭古城「大辛巴威」，與尚比亞共享雷鳴般的維多利亞瀑布，並擁有馬托博山奇岩與豐富石雕藝術。'],
+
+      // ==================== 美洲 (41 國：35 聯合國 + 6 非聯合國) ====================
+      ['ANT','028','安地卡及巴布達','Antigua and Barbuda','🇦🇬','美洲',false,'聖約翰',17.06,-61.8,true,['365座海灘','加勒比帆船','粉紅沙灘'],'東加勒比海雙島明珠，號稱擁有一年每天都去不完的「365 座潔白沙灘」，巴布達島更以夢幻粉紅沙灘與世界級帆船週聞名。'],
+      ['ARG','032','阿根廷','Argentina','🇦🇷','美洲',false,'布宜諾斯艾利斯',-38.4,-63.6,false,['探戈故鄉','巴塔哥尼亞冰川','世界盃冠軍'],'從北端氣勢磅礴的伊瓜蘇瀑布到南端世界盡頭的巴塔哥尼亞冰川，融合熱情探戈、頂級牛排紅酒與令世界瘋狂的足球傳奇文化。'],
+      ['ARU','533','阿魯巴','Aruba','🇦🇼','美洲',true,'奧拉涅斯塔德',12.5,-70.0,true,['紅鶴海灘','陽光荷蘭島','非聯合國IOC'],'位於南加勒比海颶風帶之外的「快樂之島」，四季陽光普照，以荷蘭風情彩色建築、絕美鷹灘與近距離互動的紅鶴海灘聞名。'],
+      ['BAH','044','巴哈馬','Bahamas','🇧🇸','美洲',false,'拿索',25.0,-77.4,true,['豬豬島','玻璃海','400公尺強國'],'由七百多座珊瑚島組成的加勒比海度假天堂，以澄澈見底的藍洞海水、可愛的游泳豬海灘及多次在奧運短跑稱雄的田徑實力聞名。'],
+      ['BAR','052','巴貝多','Barbados','🇧🇧','美洲',false,'布里奇敦',13.2,-59.5,true,['蘭姆酒發源地','珊瑚礁島','流行巨星故鄉'],'加勒比海最東端的珊瑚島國，被譽為世界最古老蘭姆酒的誕生地，亦是國際流行天后蕾哈娜的故鄉，擁有極為悠閒優雅的海島風情。'],
+      ['BIZ','084','貝里斯','Belize','🇧🇿','美洲',false,'貝爾墨邦',17.2,-88.5,false,['大藍洞','馬雅金字塔','中美洲珊瑚礁'],'中美洲唯一以英語為官方語言的國度，坐擁深邃神秘的世界奇景「大藍洞」、北半球最大堡礁以及藏身叢林中的古老馬雅遺跡。'],
+      ['BER','060','百慕達','Bermuda','🇧🇲','美洲',true,'漢密爾頓',32.3,-64.8,true,['粉紅沙灘','百慕達短褲','非聯合國IOC'],'北大西洋上的粉紅珊瑚沙群島，以優雅的百慕達短褲商務穿搭與神話色彩聞名，並在 2020 東京奧運憑鐵人三項成為人口最少的奪金代表團。'],
+      ['BOL','068','玻利維亞','Bolivia','🇧🇴','美洲',false,'蘇克雷／拉巴斯',-16.3,-63.6,false,['烏尤尼鹽沼','天空之鏡','安地斯高原'],'安地斯山脈上的雲端國度，雨季化作絕美「天空之鏡」的烏尤尼鹽沼享譽全球，首都拉巴斯更以壯觀的高空城市纜車網著稱。'],
+      ['BRA','076','巴西','Brazil','🇧🇷','美洲',false,'巴西利亞',-14.2,-51.9,false,['亞馬遜雨林','森巴嘉年華','足球王國'],'南美洲面積最大的熱情巨國，擁有地球之肺亞馬遜熱帶雨林、里約熱內盧基督像、狂歡節森巴舞與五度奪得世界盃的足球傳奇。'],
+      ['IVB','092','英屬維京群島','British Virgin Islands','🇻🇬','美洲',true,'羅德城',18.4,-64.6,true,['帆船航海聖地','巨石浴場','非聯合國IOC'],'加勒比海首屈一指的帆船巡航樂園，維京戈達島上由巨大花崗岩自然形成的海上洞穴「浴場（The Baths）」宛如秘境仙境。'],
+      ['CAN','124','加拿大','Canada','🇨🇦','美洲',false,'渥太華',56.1,-106.3,false,['楓葉之國','洛磯山脈','冰上曲棍球'],'世界面積第二大國，擁有全球最多的湖泊、壯麗的班夫洛磯山碧藍冰川湖、尼加拉大瀑布與香甜楓糖，更是冰上曲棍球與冰雪運動大國。'],
+      ['CAY','136','開曼群島','Cayman Islands','🇰🇾','美洲',true,'喬治城',19.3,-81.3,true,['七哩灘','魔鬼魚城','非聯合國IOC'],'加勒比海西部以金融與頂級潛水聞名的群島，擁有細白綿長的七哩灘，還能站在淺水沙洲中與溫馴野生魟魚共游「魔鬼魚城」。'],
+      ['CHI','152','智利','Chile','🇨🇱','美洲',false,'聖地牙哥',-35.7,-71.5,false,['全球最狹長國家','復活節島','阿他加馬星空'],'沿著安地斯山與太平洋綿延逾四千三百公里的狹長國度，涵蓋地球最乾燥的阿他加馬觀星沙漠、百內國家公園與神秘的復活節島摩艾石像。'],
+      ['COL','170','哥倫比亞','Colombia','🇨🇴','美洲',false,'波哥大',4.6,-74.3,false,['世界頂級咖啡','祖母綠王國','魔幻寫實'],'同時瀕臨太平洋與加勒比海的南美明珠，以香醇高山阿拉比卡咖啡、頂級祖母綠寶石、彩色古城卡塔赫納與馬奎斯魔幻寫實文學聞名。'],
+      ['CRC','188','哥斯大黎加','Costa Rica','🇨🇷','美洲',false,'聖荷西',9.7,-83.8,false,['純粹生活','生態旅遊先驅','無常備軍隊'],'中美洲綠色奇蹟，以僅佔地球微小的面積卻匯聚全球約 5% 生物多樣性，並以廢除軍隊、高比例再生能源與「Pura Vida」樂活精神著稱。'],
+      ['CUB','192','古巴','Cuba','🇨🇺','美洲',false,'哈瓦那',21.5,-77.8,false,['經典老爺車','騷莎音樂','拳擊棒球強權'],'加勒比海最大島嶼，街頭穿梭著五零年代復古美式老爺車與熱情的騷莎節奏，更是拉丁美洲在奧運拳擊、角力與棒球奪牌的超級強隊。'],
+      ['DMA','212','多米尼克','Dominica','🇩🇲','美洲',false,'羅索',15.4,-61.4,true,['加勒比自然島','沸騰湖','抹香鯨之家'],'擁有三百多條溪流與茂密火山雨林的「加勒比自然之島」，坐擁世界第二大溫泉「沸騰湖」，外海更是全年都能遇見抹香鯨的奇蹟海域。'],
+      ['DOM','214','多明尼加','Dominican Republic','🇩🇴','美洲',false,'聖多明哥',18.7,-70.2,false,['美洲第一座古城','蓬塔卡納海灘','棒球強國'],'與海地共享伊斯帕尼奧拉島，首都聖多明哥為歐洲人在美洲建立的首座城市，並以碧海白沙度假村、拉丁巴恰達舞與大聯盟棒球名將著稱。'],
+      ['ECU','218','厄瓜多','Ecuador','🇪🇨','美洲',false,'基多',-1.8,-78.2,false,['赤道之國','加拉巴哥群島','進化論靈感'],'國名直接取自赤道，外海的加拉巴哥群島擁有巨龜、海鬣蜥與藍腳鰹鳥等獨有生物，正是啟發達爾文提出《物種起源》進化論的聖地。'],
+      ['ESA','222','薩爾瓦多','El Salvador','🇸🇻','美洲',false,'聖薩爾瓦多',13.8,-88.9,true,['火山之國','衝浪之城','普普沙玉米餅'],'中美洲面積最小但地形緊湊的「火山之國」，坐擁二十多座壯觀火山與太平洋絕佳長浪，以美味國民小吃普普沙（Pupusa）令人回味無窮。'],
+      ['GRN','308','格瑞那達','Grenada','🇬🇩','美洲',false,'聖喬治',12.1,-61.7,true,['香料之島','水下雕塑公園','田徑飛人'],'因盛產肉豆蔻、丁香與肉桂而享有「香料之島」美譽，擁有全球首座海底雕塑公園，並培育出多位奧運男子 400 公尺短跑名將。'],
+      ['GUA','320','瓜地馬拉','Guatemala','🇬🇹','美洲',false,'瓜地馬拉市',15.8,-90.2,false,['馬雅文化心臟','提卡爾古城','阿蒂特蘭湖'],'古馬雅文明核心所在，聳立於熱帶叢林中的提卡爾金字塔震撼壯觀，四周環繞三座火山的阿蒂特蘭湖更被譽為世界最美湖泊之一。'],
+      ['GUY','328','蓋亞那','Guyana','🇬🇾','美洲',false,'喬治城',4.9,-58.9,false,['萬水之鄉','凱厄圖爾瀑布','南美唯一英語國'],'南美洲唯一以英語為官方語言的國度，擁有近九成原始熱帶雨林覆蓋率，與世界單級落差水量最驚人的凱厄圖爾大瀑布。'],
+      ['HAI','332','海地','Haiti','🇭🇹','美洲',false,'太子港',19.0,-72.3,false,['首個黑人共和國','拉費里埃爾城堡','色彩藝術'],'1804 年成為拉丁美洲第一個獨立國家暨世界首個由解放奴隸建立的共和國，山巔雄偉的拉費里埃爾城堡與奔放的繪畫藝術獨樹一幟。'],
+      ['HON','340','宏都拉斯','Honduras','🇭🇳','美洲',false,'德古西加巴',15.2,-86.2,false,['科潘馬雅遺跡','羅阿坦潛水','藍山咖啡'],'中美洲山林與加勒比海交會之國，科潘古城以極為細膩的馬雅石碑雕刻聞名，外海羅阿坦島則緊鄰世界第二大堡礁，為潛水愛好者天堂。'],
+      ['JAM','388','牙買加','Jamaica','🇯🇲','美洲',false,'京斯敦',18.1,-77.3,true,['短跑王國','雷鬼音樂','藍山咖啡'],'以「閃電」波爾特為代表的短跑傳奇國度，孕育風靡世界的雷鬼音樂與珍稀的牙買加藍山咖啡，展現無比樂觀自在的加勒比海靈魂。'],
+      ['MEX','484','墨西哥','Mexico','🇲🇽','美洲',false,'墨西哥城',23.6,-102.6,false,['馬雅阿茲特克','亡靈節文化','塔可美食'],'古阿茲特克與馬雅文明交融的拉美文化大國，擁有奇琴伊察金字塔、繽紛感人的亡靈節慶典、世界級美食塔可與龍舌蘭酒文化。'],
+      ['NCA','558','尼加拉瓜','Nicaragua','🇳🇮','美洲',false,'馬拿瓜',12.9,-85.2,false,['湖泊與火山之國','火山滑板','格拉納達古城'],'被稱為「湖泊與火山之國」，境內中美洲最大的尼加拉瓜湖中矗立雙火山島，旅人甚至能在活火山黑砂坡上體驗刺激的火山滑板。'],
+      ['PAN','591','巴拿馬','Panama','🇵🇦','美洲',false,'巴拿馬城',8.5,-80.8,false,['巴拿馬運河','藝伎咖啡','兩洋橋樑'],'連接太平洋與大西洋的世界航運奇蹟「巴拿馬運河」所在，北部博克特高山所產的頂級藝伎（Geisha）咖啡更屢創世界拍賣天價。'],
+      ['PAR','600','巴拉圭','Paraguay','🇵🇾','美洲',false,'亞松森',-23.4,-58.4,false,['南美心臟','伊泰普水電站','雙語文化'],'地處南美洲中心的內陸國度，與巴西合建世界發電量頂尖的伊泰普水力發電廠，且官方與民間並行西班牙語與原住民瓜拉尼語極具特色。'],
+      ['PER','604','秘魯','Peru','🇵🇪','美洲',false,'利馬',-9.2,-75.0,false,['馬丘比丘','印加帝國','南美美食之都'],'雄偉印加帝國故土，隱藏於安地斯雲霧之中的天空之城「馬丘比丘」、神秘納斯卡線、可愛羊駝與享譽國際的秘魯融合菜系令旅人神往。'],
+      ['PUR','630','波多黎各','Puerto Rico','🇵🇷','美洲',true,'聖胡安',18.2,-66.5,true,['老聖胡安彩屋','螢光海灣','非聯合國IOC'],'加勒比海的美國自治邦，擁有色彩繽紛的五百年歷史老聖胡安石板街、如星河發光的生物螢光海灣，以及極具影響力的拉丁流行音樂。'],
+      ['SKN','659','聖克里斯多福及尼維斯','Saint Kitts and Nevis','🇰🇳','美洲',false,'巴斯特爾',17.3,-62.7,true,['美洲面積最小主權國','甘蔗觀光火車','硫磺石要塞'],'西半球面積與人口最小的主權國家，由兩座蒼翠火山島組成，擁有壯觀的世界遺產硫磺石山要塞與繞島行駛的懷舊甘蔗景觀鐵路。'],
+      ['LCA','662','聖露西亞','Saint Lucia','🇱🇨','美洲',false,'卡斯特里',13.9,-61.0,true,['雙子火山峰','駕車火山口','短跑金牌'],'以兩座從碧海拔地而起的圓錐火山奇觀「皮通山（Pitons）」作為國旗靈感，並於 2024 巴黎奧運勇奪女子百公尺飛人金牌震撼世界。'],
+      ['VIN','670','聖文森及格瑞那丁','Saint Vincent and the Grenadines','🇻🇨','美洲',false,'金斯敦',13.2,-61.2,true,['三十二座秘境島','神鬼奇航取景','帆船樂園'],'由聖文森主島與三十二座絕美珊瑚小島組成的加勒比海群島，以清澈碧海、海龜保育區與電影《神鬼奇航》的夢幻取景海灣著稱。'],
+      ['SUR','740','蘇利南','Suriname','🇸🇷','美洲',false,'巴拉馬利波',3.9,-56.0,false,['地球最綠國度','荷蘭木造古城','多元族群'],'全球森林覆蓋率超過 90%、名列地球最翠綠且實現負碳排的南美國家，首都木造歷史城區展現獨特的荷蘭殖民建築與亞洲非洲多元融合。'],
+      ['TTO','780','千里達及托巴哥','Trinidad and Tobago','🇹🇹','美洲',false,'西班牙港',10.7,-61.2,true,['鋼鼓音樂發源地','瀝青湖奇觀','加勒比狂歡節'],'20 世紀唯一新發明之傳統聲學樂器「鋼鼓（Steelpan）」的誕生地，擁有世界最大的天然瀝青湖與極致繽紛的加勒比狂歡節文化。'],
+      ['USA','840','美國','United States','🇺🇸','美洲',false,'華盛頓特區',37.1,-95.7,false,['奧運獎牌總數第一','國家公園','好萊塢與矽谷'],'從大峽谷、黃石公園到紐約都會與矽谷創新樞紐，多元文化與科技實力影響全球，同時也是夏季奧運歷史總金牌數穩居第一的體育超級強國。'],
+      ['URU','858','烏拉圭','Uruguay','🇺🇾','美洲',false,'蒙特維多',-32.5,-55.8,false,['首屆世界盃冠軍','馬黛茶日常','南美瑞士'],'大西洋岸安詳富裕的南美國度，曾主辦並勇奪 1930 年首屆國際足總世界盃冠軍，街頭隨處可見手捧馬黛茶壺的悠閒生活風情。'],
+      ['VEN','862','委內瑞拉','Venezuela','🇻🇪','美洲',false,'卡拉卡斯',6.4,-66.6,false,['天使瀑布','平頂高原','南美棒球'],'坐擁世界落差最高達 979 公尺的「天使瀑布」與宛如史前失落世界的羅賴馬平頂山，擁有壯麗自然奇景與深厚的棒球及選美文化。'],
+      ['ISV','850','美屬維京群島','US Virgin Islands','🇻🇮','美洲',true,'夏洛特阿馬利亞',18.3,-64.9,true,['珊瑚礁公園','加勒比海灣','非聯合國IOC'],'由聖托馬斯、聖約翰與聖克羅伊三座迷人海島組成的加勒比海美國屬地，聖約翰島大半劃為國家公園，是浮潛觀賞海龜與珊瑚的夢幻海域。'],
+
+      // ==================== 大洋洲 (17 國：14 聯合國 + 3 非聯合國) ====================
+      ['ASA','016','美屬薩摩亞','American Samoa','🇦🇸','大洋洲',true,'帕果帕果',-14.3,-170.7,true,['南太平洋美屬','美式足球搖籃','非聯合國IOC'],'位於南太平洋的火山熱帶群島，擁有深邃壯觀的帕果帕果天然峽灣港與濃厚玻里尼西亞傳統，且人均培育出的美式足球 NFL 選手比例驚人。'],
+      ['AUS','036','澳洲','Australia','🇦🇺','大洋洲',false,'坎培拉',-25.3,133.8,false,['大堡礁','雪梨歌劇院','游泳強權'],'獨佔一整座大陸的南半球奇蹟國度，擁有大堡礁、烏魯魯紅岩、雪梨歌劇院與袋鼠無尾熊等獨有生態，更是奧運游泳與多項競技強權。'],
+      ['COK','184','庫克群島','Cook Islands','🇨🇰','大洋洲',true,'阿瓦魯阿',-21.2,-159.8,true,['愛圖塔基瀉湖','自由聯合國','非聯合國IOC'],'與紐西蘭維持自由聯合關係的南太平洋十五島仙境，其中愛圖塔基的綠松石色瀉湖被譽為地球上最夢幻的藍色天堂之一。'],
+      ['FIJ','242','斐濟','Fiji','🇫🇯','大洋洲',false,'蘇瓦',-17.7,178.0,true,['七人制橄欖球霸主','國際換日線','布拉笑容'],'三百多座珊瑚礁島組成的南太平洋十字路口，人民以熱情的「Bula！」問候聞名，更在奧運男子七人制橄欖球締造連霸金牌傳奇。'],
+      ['GUM','316','關島','Guam','🇬🇺','大洋洲',true,'阿加尼亞',13.44,144.79,true,['查莫洛文化','杜夢灣','非聯合國IOC'],'西太平洋密克羅尼西亞最大島嶼，鄰近地球最深的馬里亞納海溝，以迷人的杜夢灣白沙、查莫洛傳統文化與熱情海島假期廣受歡迎。'],
+      ['KIR','296','吉里巴斯','Kiribati','🇰🇮','大洋洲',false,'塔拉瓦',1.4,173.0,true,['跨足地球四半球','迎接全球第一道曙光','環礁國度'],'全球唯一國土橫跨東西南北四個半球的群島國度，東端島嶼位於 UTC+14 時區，每年都是全世界最早迎接新年第一道曙光的地方。'],
+      ['MHL','584','馬紹爾群島','Marshall Islands','🇲🇭','大洋洲',false,'馬久羅',7.1,171.2,true,['千座環礁島','傳統棒圖航海','鯊魚庇護區'],'由二十九座珊瑚環礁組成的密克羅尼西亞島國，擁有全球最大的鯊魚海洋保護區之一，並傳承令人驚嘆的古太平洋星象與海浪航海術。'],
+      ['FSM','583','密克羅尼西亞聯邦','Micronesia','🇫🇲','大洋洲',false,'帕利基爾',6.9,158.2,true,['南馬都爾遺址','石幣之島','潛水秘境'],'由六百多座太平洋島嶼組成的聯邦，波納佩島上以巨型玄武岩柱堆疊的海上古城「南馬都爾」與雅浦島巨大石幣文化舉世無雙。'],
+      ['NRU','520','諾魯','Nauru','🇳🇷','大洋洲',false,'亞倫',-0.52,166.93,true,['世界最小島國','珊瑚石灰岩柱','舉重傳統'],'面積僅約 21 平方公里，是全球面積最小的島國與共和國，島上布滿奇特的珊瑚石灰岩尖峰，且舉重運動在全國深受熱愛。'],
+      ['NZL','554','紐西蘭','New Zealand','🇳🇿','大洋洲',false,'威靈頓',-40.9,174.9,false,['中土世界','毛利戰舞','極限運動天堂'],'純淨壯麗的南北雙島國度，擁有米爾福德峽灣、地熱奇觀與《魔戒》電影史詩地景，並以撼動人心的毛利「哈卡（Haka）」戰舞與划船橄欖球著稱。'],
+      ['PLW','585','帛琉','Palau','🇵🇼','大洋洲',false,'恩吉魯穆德',7.5,134.6,true,['水母湖','洛克群島','海洋環保誓詞'],'被譽為「上帝的水族箱」的西太平洋潛水聖地，擁有無毒黃金水母湖、牛奶湖與翡翠蘑菇般的洛克群島，更首創入境必簽的環保誓詞。'],
+      ['PNG','598','巴布亞紐幾內亞','Papua New Guinea','🇵🇬','大洋洲',false,'莫士比港',-6.3,143.9,false,['全球語言最多國家','天堂鳥故鄉','原始雨林'],'地球上文化與語言多樣性之冠，境內通行超過八百種原住民語言，茂密的高山熱帶雨林更是華麗極樂鳥（天堂鳥）的神秘家園。'],
+      ['SAM','882','薩摩亞','Samoa','🇼🇸','大洋洲',false,'阿皮亞',-13.8,-172.1,true,['玻里尼西亞心臟','蘇阿海溝','傳統紋身'],'完整保留千年玻里尼西亞生活哲學「Fa\'a Samoa」的南太平洋珍珠，坐擁如翡翠寶石般的蘇阿天然海溝泳池與精緻傳統紋身藝術。'],
+      ['SOL','090','索羅門群島','Solomon Islands','🇸🇧','大洋洲',false,'荷尼阿拉',-9.6,160.2,true,['南太平洋秘境','二戰沉船潛點','瀉湖群島'],'由近千座翠綠火山與珊瑚島組成的美拉尼西亞群島，擁有未受開發的原始熱帶雨林、馬羅沃世界最大鹹水瀉湖與豐富的海洋歷史潛點。'],
+      ['TGA','776','東加','Tonga','🇹🇴','大洋洲',false,'努瓜婁發',-21.2,-175.2,true,['友誼群島','與大翅鯨共游','太平洋古王國'],'大洋洲歷史悠久且從未正式淪為殖民地的王國，被庫克船長譽為「友誼群島」，每年冬季能在此澄澈海域與溫柔的大翅鯨母子共游。'],
+      ['TUV','798','吐瓦魯','Tuvalu','🇹🇻','大洋洲',false,'富納富提',-7.1,177.6,true,['.tv域名之國','九座環礁','氣候前線'],'由九座低窪珊瑚環礁組成的袖珍島國，以熱門網域名稱「.tv」聞名科技界，也是全球面對海平面上升與氣候變遷的最前線象徵。'],
+      ['VAN','548','萬那杜','Vanuatu','🇻🇺','大洋洲',false,'維拉港',-15.4,166.9,true,['活火山島','高空彈跳起源','藍洞秘境'],'由八十多座島嶼組成的南太平洋國度，擁有可近距離觀賞熔岩噴發的伊蘇爾活火山，且其原住民傳統「陸地跳水」儀式正是現代高空彈跳的靈感來源。']
+    ];
+
+    // 洲別 CSS 類別對應
+    const CONT_CLASS_MAP = {
+      '亞洲': 'cont-asia',
+      '歐洲': 'cont-europe',
+      '非洲': 'cont-africa',
+      '美洲': 'cont-americas',
+      '大洋洲': 'cont-oceania'
+    };
+
+    // 轉換為結構化物件陣列並確保 ISO 數字碼皆為 3 碼補零字串
+    const IOC_DATA = RAW_IOC_206.map(item => ({
+      code: item[0],
+      isoNum: String(item[1]).padStart(3, '0'),
+      nameZh: item[2],
+      nameEn: item[3],
+      flag: item[4],
+      continent: item[5],
+      contClass: CONT_CLASS_MAP[item[5]],
+      isNonUN: item[6],
+      capital: item[7],
+      lat: item[8],
+      lon: item[9],
+      showMarker: item[10],
+      tags: item[11],
+      desc: item[12]
+    }));
+
+    // 建立快速查詢表
+    const byCode = new Map();
+    const byIsoNum = new Map();
+    IOC_DATA.forEach(c => {
+      byCode.set(c.code, c);
+      byIsoNum.set(c.isoNum, c);
+    });
+
+    const CONTINENTS = ['亞洲', '歐洲', '非洲', '美洲', '大洋洲'];
+    const CONTINENT_COLORS = {
+      '亞洲': { dot: 'bg-rose-400', bar: 'bg-rose-500', border: 'border-rose-500/30', text: 'text-rose-300', bg: 'bg-rose-500/10' },
+      '歐洲': { dot: 'bg-sky-400', bar: 'bg-sky-400', border: 'border-sky-500/30', text: 'text-sky-300', bg: 'bg-sky-500/10' },
+      '非洲': { dot: 'bg-emerald-400', bar: 'bg-emerald-500', border: 'border-emerald-500/30', text: 'text-emerald-300', bg: 'bg-emerald-500/10' },
+      '美洲': { dot: 'bg-orange-400', bar: 'bg-orange-400', border: 'border-orange-500/30', text: 'text-orange-300', bg: 'bg-orange-500/10' },
+      '大洋洲': { dot: 'bg-purple-400', bar: 'bg-purple-400', border: 'border-purple-500/30', text: 'text-purple-300', bg: 'bg-purple-500/10' }
+    };
+
+    // =========================================================================
+    // 2. 應用程式狀態管理 (含 localStorage 持久化)
+    // =========================================================================
+    const STORAGE_KEY = 'ioc_206_checked_v1';
+    let checkedSet = new Set();
+    let focusedCode = 'TPE'; // 預設聚焦顯示台灣（中華台北）
+    let clickMode = 'check'; // 'check' | 'view'
+    let lightTheme = 'gold'; // 'gold' | 'neon'
+    let activeContinentFilter = '全部'; // '全部' | 洲別 | '非聯合國13國'
+    let activeStatusFilter = 'all'; // 'all' | 'checked' | 'unchecked'
+    let searchQuery = '';
+
+    // D3 相關全域變數
+    let svg, gMap, gCountries, gMarkers, gPulse, projection, pathGen, zoomBehavior;
+    let currentZoomK = 1;
+    let mapWidth = 960, mapHeight = 580;
+
+    function loadSavedState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) {
+            arr.forEach(code => {
+              if (byCode.has(code)) checkedSet.add(code);
+            });
+          }
+        }
+      } catch (e) {
+        console.warn('讀取本機儲存失敗:', e);
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(checkedSet)));
+      } catch (e) {
+        console.warn('寫入本機儲存失敗:', e);
+      }
+    }
+
+    // =========================================================================
+    // 3. Toast 訊息提示
+    // =========================================================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const box = document.getElementById('toast-box');
+      box.textContent = msg;
+      box.classList.remove('opacity-0', 'translate-y-2');
+      box.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        box.classList.remove('opacity-100', 'translate-y-0');
+        box.classList.add('opacity-0', 'translate-y-2');
+      }, 2200);
+    }
+
+    function isTouchOrNarrow() {
+      return window.innerWidth < 1024 || window.matchMedia('(hover: none), (pointer: coarse)').matches;
+    }
+
+    function hideTooltip() {
+      const tooltip = document.getElementById('map-tooltip');
+      if (tooltip) tooltip.style.opacity = '0';
+    }
+
+    // =========================================================================
+    // 4. 更新計數器、五大洲迷你進度條、圖例與地圖同步點亮樣式
+    // =========================================================================
+    function updateDashboard() {
+      const total = IOC_DATA.length; // 206
+      const count = checkedSet.size;
+      const pct = ((count / total) * 100).toFixed(1);
+
+      document.getElementById('counter-text').textContent = `已點亮：${count} / ${total}`;
+      document.getElementById('counter-percent').textContent = `(${pct}%)`;
+      document.getElementById('progress-bar').style.width = `${pct}%`;
+
+      // 更新「點亮目前洲別」按鈕文字
+      const lightBtn = document.getElementById('btn-light-filtered');
+      lightBtn.textContent = activeContinentFilter === '全部' ? '⚡ 全選點亮 206 國' : `⚡ 一鍵點亮${activeContinentFilter}`;
+
+      // 五大洲與非聯合國 13 國迷你進度條
+      const badgesEl = document.getElementById('continent-badges');
+      const cardsHtml = CONTINENTS.map(cont => {
+        const list = IOC_DATA.filter(c => c.continent === cont);
+        const cChecked = list.filter(c => checkedSet.has(c.code)).length;
+        const cPct = list.length > 0 ? ((cChecked / list.length) * 100).toFixed(0) : 0;
+        const style = CONTINENT_COLORS[cont];
+        const isActive = activeContinentFilter === cont;
+        return `
+          <button onclick="setContinentFilter('${cont}')" class="flex flex-col gap-1 px-2.5 py-1.5 rounded-xl ${style.bg} border ${isActive ? 'border-white/60 ring-1 ring-white/30' : style.border} hover:brightness-125 transition-all text-left">
+            <div class="flex items-center justify-between w-full">
+              <span class="flex items-center gap-1.5 font-medium ${style.text}">
+                <span class="w-2 h-2 rounded-full ${style.dot}"></span>${cont}
+              </span>
+              <span class="font-bold text-slate-200 tabular-nums">${cChecked}/${list.length}</span>
+            </div>
+            <div class="w-full h-1 bg-slate-900/80 rounded-full overflow-hidden">
+              <div class="h-full ${style.bar} rounded-full transition-all duration-300" style="width: ${cPct}%"></div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      const nonUnList = IOC_DATA.filter(c => c.isNonUN);
+      const nonUnChecked = nonUnList.filter(c => checkedSet.has(c.code)).length;
+      const nonUnPct = nonUnList.length > 0 ? ((nonUnChecked / nonUnList.length) * 100).toFixed(0) : 0;
+      const isNonUnActive = activeContinentFilter === '非聯合國13國';
+
+      badgesEl.innerHTML = cardsHtml + `
+        <button onclick="setContinentFilter('非聯合國13國')" class="flex flex-col gap-1 px-2.5 py-1.5 rounded-xl bg-violet-500/15 border ${isNonUnActive ? 'border-white/60 ring-1 ring-white/30' : 'border-violet-500/35'} hover:brightness-125 transition-all text-left">
+          <div class="flex items-center justify-between w-full">
+            <span class="flex items-center gap-1 font-medium text-violet-300">★ 非聯合國</span>
+            <span class="font-bold text-slate-200 tabular-nums">${nonUnChecked}/${nonUnList.length}</span>
+          </div>
+          <div class="w-full h-1 bg-slate-900/80 rounded-full overflow-hidden">
+            <div class="h-full bg-violet-400 rounded-full transition-all duration-300" style="width: ${nonUnPct}%"></div>
+          </div>
+        </button>
+      `;
+    }
+
+    function renderLegend() {
+      const legendEl = document.getElementById('map-legend');
+      if (lightTheme === 'gold') {
+        legendEl.innerHTML = `
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#fbbf24] inline-block border border-[#fef08a] shadow-[0_0_8px_#fbbf24]"></span>已點亮（璀璨金）</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#26354d] inline-block border border-[#475569]"></span>未點亮</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#64748b] inline-block border border-slate-300"></span>微型國家／島嶼</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-transparent inline-block border-2 border-cyan-400"></span>目前檢視</span>
+        `;
+      } else {
+        legendEl.innerHTML = `
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></span>亞洲</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-sky-400 inline-block"></span>歐洲</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span>非洲</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-orange-400 inline-block"></span>美洲</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-purple-400 inline-block"></span>大洋洲</span>
+          <span class="flex items-center gap-1.5 ml-1"><span class="w-3 h-3 rounded-sm bg-transparent inline-block border-2 border-cyan-400"></span>目前檢視</span>
+        `;
+      }
+    }
+
+    function updateMapStyles() {
+      if (!gCountries || !gMarkers) return;
+
+      gCountries.selectAll('path')
+        .attr('class', function(d) {
+          const country = matchTopoFeature(d);
+          if (!country) return 'country-path non-ioc';
+          const isChecked = checkedSet.has(country.code);
+          const isFocused = focusedCode === country.code;
+          return `country-path ${country.contClass} ${isChecked ? 'checked' : 'unchecked'} ${isFocused ? 'focused' : ''}`;
+        });
+
+      gMarkers.selectAll('circle')
+        .attr('class', d => {
+          const isChecked = checkedSet.has(d.code);
+          const isFocused = focusedCode === d.code;
+          return `ioc-marker ${d.contClass} ${isChecked ? 'checked' : 'unchecked'} ${isFocused ? 'focused' : ''}`;
+        })
+        .attr('r', d => {
+          const base = checkedSet.has(d.code) ? 4.3 : 3.2;
+          return base / Math.pow(currentZoomK, 0.65);
+        });
+    }
+
+    // 觸發定位發光波紋動畫
+    function triggerPulseAt(lon, lat) {
+      if (!gPulse || !projection) return;
+      const coords = projection([lon, lat]);
+      if (!coords) return;
+
+      gPulse.selectAll('*').remove();
+      const baseR = 6 / Math.pow(currentZoomK, 0.65);
+
+      gPulse.append('circle')
+        .attr('cx', coords[0])
+        .attr('cy', coords[1])
+        .attr('r', baseR)
+        .attr('fill', 'none')
+        .attr('stroke', '#22d3ee')
+        .attr('stroke-width', 2 / Math.pow(currentZoomK, 0.65))
+        .attr('class', 'pulse-circle');
+    }
+
+    // =========================================================================
+    // 5. 渲染右側選取國家簡介卡片
+    // =========================================================================
+    function renderDetailCard() {
+      const card = document.getElementById('detail-card');
+      const c = byCode.get(focusedCode) || IOC_DATA[0];
+      const isChecked = checkedSet.has(c.code);
+      const contStyle = CONTINENT_COLORS[c.continent];
+
+      card.innerHTML = `
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="text-4xl sm:text-5xl leading-none select-none shrink-0 drop-shadow-md">${c.flag}</div>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <h2 class="text-base sm:text-lg font-bold text-white truncate">${c.nameZh}</h2>
+                <span class="px-2 py-0.5 rounded-md text-[11px] font-bold tracking-wider bg-slate-800 text-cyan-300 border border-slate-700">${c.code}</span>
+              </div>
+              <p class="text-xs text-slate-400 truncate mt-0.5">${c.nameEn}</p>
+            </div>
+          </div>
+          <button onclick="flyToCountry('${c.code}')" class="shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-cyan-300 border border-slate-700 transition-all flex items-center gap-1" title="將地圖平滑定位至此國家並顯示波紋">
+            <span>📍</span> 定位
+          </button>
+        </div>
+
+        <!-- 洲別、首都與非聯合國特殊標記 -->
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${contStyle.bg} ${contStyle.text} border ${contStyle.border} font-medium">
+            <span class="w-1.5 h-1.5 rounded-full ${contStyle.dot}"></span>${c.continent}
+          </span>
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/80 text-slate-300 border border-slate-700/70">
+            🏛️ 首府：${c.capital}
+          </span>
+          ${c.isNonUN ? `
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-500/20 text-violet-200 border border-violet-500/40 font-medium">
+              ★ 非聯合國 IOC 成員
+            </span>
+          ` : ''}
+        </div>
+
+        <!-- 特色標籤 -->
+        <div class="flex flex-wrap gap-1.5">
+          ${c.tags.map(t => `<span class="px-2 py-0.5 rounded-full text-[11px] bg-slate-900/90 text-slate-300 border border-slate-700/80">#${t}</span>`).join('')}
+        </div>
+
+        <!-- 特色簡介文字 -->
+        <p class="text-xs sm:text-[13px] leading-relaxed text-slate-200 bg-slate-900/60 border border-slate-800/90 rounded-xl p-3">
+          ${c.desc}
+        </p>
+
+        <!-- 一鍵點亮 / 取消點亮按鈕 -->
+        <button onclick="toggleCheck('${c.code}', true)" class="w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 shadow-lg ${
+          isChecked
+            ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/50'
+            : 'bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 hover:brightness-110 text-slate-950'
+        }">
+          ${isChecked ? '✨ 已在地圖點亮（點擊取消點亮）' : '✨ 在地圖上點亮此國家'}
+        </button>
+      `;
+    }
+
+    // =========================================================================
+    // 6. 渲染右側 206 國搜尋與篩選名錄
+    // =========================================================================
+    function renderFilterTabs() {
+      const tabs = ['全部', ...CONTINENTS, '非聯合國13國'];
+      const container = document.getElementById('filter-tabs');
+      container.innerHTML = tabs.map(tab => {
+        const active = activeContinentFilter === tab;
+        return `
+          <button onclick="setContinentFilter('${tab}')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all border ${
+            active
+              ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+              : 'bg-slate-800/70 text-slate-400 border-slate-700/60 hover:text-slate-200'
+          }">${tab}</button>
+        `;
+      }).join('');
+    }
+
+    function setContinentFilter(tab) {
+      activeContinentFilter = tab;
+      updateDashboard();
+      renderFilterTabs();
+      renderCountryList();
+    }
+
+    function renderCountryList() {
+      const q = searchQuery.trim().toLowerCase();
+      const filtered = IOC_DATA.filter(c => {
+        if (activeContinentFilter === '非聯合國13國' && !c.isNonUN) return false;
+        if (activeContinentFilter !== '全部' && activeContinentFilter !== '非聯合國13國' && c.continent !== activeContinentFilter) return false;
+        if (activeStatusFilter === 'checked' && !checkedSet.has(c.code)) return false;
+        if (activeStatusFilter === 'unchecked' && checkedSet.has(c.code)) return false;
+        if (q) {
+          const hit = c.nameZh.toLowerCase().includes(q) ||
+                      c.nameEn.toLowerCase().includes(q) ||
+                      c.code.toLowerCase().includes(q) ||
+                      c.capital.toLowerCase().includes(q);
+          if (!hit) return false;
+        }
+        return true;
+      });
+
+      document.getElementById('list-count-badge').textContent = `顯示 ${filtered.length} 國`;
+      const listEl = document.getElementById('country-list');
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="text-center py-8 text-xs text-slate-500">找不到符合條件的國家或地區</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(c => {
+        const isChecked = checkedSet.has(c.code);
+        const isFocused = focusedCode === c.code;
+        return `
+          <div onclick="selectFromList('${c.code}')" class="group flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl cursor-pointer transition-all border ${
+            isFocused
+              ? 'bg-cyan-500/15 border-cyan-400/60'
+              : isChecked
+                ? 'bg-amber-500/10 border-amber-500/30 hover:bg-amber-500/15'
+                : 'bg-slate-900/55 border-slate-800/80 hover:bg-slate-800/80'
+          }">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <button onclick="event.stopPropagation(); toggleCheck('${c.code}', false)" class="w-5 h-5 rounded-md flex items-center justify-center shrink-0 border transition-all ${
+                isChecked
+                  ? 'bg-amber-400 border-amber-300 text-slate-950 font-bold text-xs shadow-[0_0_8px_rgba(251,191,36,0.6)]'
+                  : 'bg-slate-900 border-slate-600 text-transparent hover:border-amber-400'
+              }" title="即時同步點亮或熄滅地圖上的此國家">✓</button>
+              <span class="text-lg leading-none shrink-0">${c.flag}</span>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-semibold text-slate-100 truncate">${c.nameZh}</span>
+                  ${c.isNonUN ? '<span class="text-[10px] text-violet-300" title="非聯合國 IOC 成員">★</span>' : ''}
+                </div>
+                <div class="text-[10px] text-slate-400 truncate">${c.code} · ${c.nameEn}</div>
+              </div>
+            </div>
+            <span class="text-[10px] ${isChecked ? 'text-amber-300 font-medium' : 'text-slate-500'} group-hover:text-cyan-300 shrink-0 transition-colors">${c.continent}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 7. 互動操作函式（所有變更皆 100% 同步更新地圖）
+    // =========================================================================
+    function toggleCheck(code, showMsg = false) {
+      const c = byCode.get(code);
+      if (!c) return;
+      if (checkedSet.has(code)) {
+        checkedSet.delete(code);
+        if (showMsg) showToast(`已取消點亮：${c.flag} ${c.nameZh}`);
+      } else {
+        checkedSet.add(code);
+        triggerPulseAt(c.lon, c.lat);
+        if (showMsg) showToast(`✨ 已點亮：${c.flag} ${c.nameZh} (${checkedSet.size}/206)`);
+      }
+      saveState();
+      updateDashboard();
+      updateMapStyles();
+      renderDetailCard();
+      renderCountryList();
+    }
+
+    function selectCountry(code, fromMapClick = false) {
+      if (!byCode.has(code)) return;
+      focusedCode = code;
+      if (fromMapClick && clickMode === 'check') {
+        toggleCheck(code, false);
+      } else {
+        updateMapStyles();
+        renderDetailCard();
+        renderCountryList();
+      }
+    }
+
+    function selectFromList(code) {
+      focusedCode = code;
+      updateMapStyles();
+      renderDetailCard();
+      renderCountryList();
+      flyToCountry(code);
+    }
+
+    function flyToCountry(code) {
+      const c = byCode.get(code);
+      if (!c || !svg || !projection || !zoomBehavior) return;
+      const coords = projection([c.lon, c.lat]);
+      if (!coords) return;
+      const targetScale = c.showMarker ? 5.2 : 3.2;
+      const tx = mapWidth / 2 - coords[0] * targetScale;
+      const ty = mapHeight / 2 - coords[1] * targetScale;
+      svg.transition()
+        .duration(720)
+        .call(zoomBehavior.transform, d3.zoomIdentity.translate(tx, ty).scale(targetScale))
+        .on('end', () => triggerPulseAt(c.lon, c.lat));
+    }
+
+    // =========================================================================
+    // 8. TopoJSON 與 IOC 206 國精準對應邏輯（補零 3 碼 + 特例名稱比對）
+    // =========================================================================
+    const SPECIAL_NAME_MAP = {
+      'Kosovo': 'KOS',
+      'Taiwan': 'TPE',
+      'Palestine': 'PLE',
+      'West Bank': 'PLE',
+      'Gaza': 'PLE',
+      'Somaliland': 'SOM',
+      'N. Cyprus': 'CYP',
+      'Cyprus': 'CYP',
+      'France': 'FRA',
+      'Norway': 'NOR'
+    };
+
+    function matchTopoFeature(feature) {
+      if (!feature) return null;
+      if (feature.id != null) {
+        const paddedId = String(feature.id).padStart(3, '0');
+        if (byIsoNum.has(paddedId)) {
+          return byIsoNum.get(paddedId);
+        }
+      }
+      const name = (feature.properties && feature.properties.name) ? feature.properties.name : '';
+      if (name && SPECIAL_NAME_MAP[name]) {
+        return byCode.get(SPECIAL_NAME_MAP[name]);
+      }
+      return null;
+    }
+
+    // =========================================================================
+    // 9. 初始化 D3 向量世界地圖（優先載入 50m 高精細度，110m 作為備援）
+    // =========================================================================
+    async function initMap() {
+      const container = document.getElementById('map-container');
+      mapWidth = container.clientWidth || 960;
+      mapHeight = container.clientHeight || 580;
+
+      svg = d3.select('#world-map')
+        .attr('viewBox', `0 0 ${mapWidth} ${mapHeight}`)
+        .attr('preserveAspectRatio', 'xMidYMid meet')
+        .on('click', () => hideTooltip())
+        .on('touchstart', () => hideTooltip(), { passive: true });
+
+      // 定義 SVG 發光光暈濾鏡 (璀璨金 & 霓虹)
+      const defs = svg.append('defs');
+
+      const glowGold = defs.append('filter')
+        .attr('id', 'glow-gold')
+        .attr('x', '-30%').attr('y', '-30%')
+        .attr('width', '160%').attr('height', '160%');
+      glowGold.append('feGaussianBlur')
+        .attr('stdDeviation', '2.6')
+        .attr('result', 'coloredBlur');
+      const mergeGold = glowGold.append('feMerge');
+      mergeGold.append('feMergeNode').attr('in', 'coloredBlur');
+      mergeGold.append('feMergeNode').attr('in', 'SourceGraphic');
+
+      const glowNeon = defs.append('filter')
+        .attr('id', 'glow-neon')
+        .attr('x', '-30%').attr('y', '-30%')
+        .attr('width', '160%').attr('height', '160%');
+      glowNeon.append('feGaussianBlur')
+        .attr('stdDeviation', '2.2')
+        .attr('result', 'coloredBlur');
+      const mergeNeon = glowNeon.append('feMerge');
+      mergeNeon.append('feMergeNode').attr('in', 'coloredBlur');
+      mergeNeon.append('feMergeNode').attr('in', 'SourceGraphic');
+
+      gMap = svg.append('g');
+      gCountries = gMap.append('g').attr('class', 'countries-layer');
+      gMarkers = gMap.append('g').attr('class', 'markers-layer');
+      gPulse = gMap.append('g').attr('class', 'pulse-layer');
+
+      projection = d3.geoNaturalEarth1()
+        .scale(mapWidth / 5.7)
+        .translate([mapWidth / 2, mapHeight / 1.92]);
+
+      pathGen = d3.geoPath().projection(projection);
+
+      // 縮放與平移設定
+      zoomBehavior = d3.zoom()
+        .scaleExtent([1, 16])
+        .on('start', () => hideTooltip())
+        .on('zoom', (event) => {
+          currentZoomK = event.transform.k;
+          gMap.attr('transform', event.transform);
+          gMarkers.selectAll('circle')
+            .attr('r', d => (checkedSet.has(d.code) ? 4.3 : 3.2) / Math.pow(currentZoomK, 0.65))
+            .attr('stroke-width', 0.85 / Math.pow(currentZoomK, 0.65));
+        });
+
+      svg.call(zoomBehavior);
+
+      // 優先載入 50m 高精細度地圖，失敗時降級至 110m
+      const urls = [
+        'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json',
+        'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json',
+        'https://unpkg.com/world-atlas@2/countries-110m.json'
+      ];
+
+      let worldData = null;
+      for (const url of urls) {
+        try {
+          const res = await fetch(url);
+          if (res.ok) {
+            worldData = await res.json();
+            break;
+          }
+        } catch (err) {
+          console.warn('嘗試載入地圖資料來源失敗:', url);
+        }
+      }
+
+      if (!worldData) {
+        document.getElementById('map-loading').innerHTML = `
+          <p class="text-rose-400 font-semibold text-sm">地圖資料載入失敗，請檢查網路連線後重新整理。</p>
+        `;
+        return;
+      }
+
+      const countriesGeo = topojson.feature(worldData, worldData.objects.countries).features;
+
+      // 記錄哪些 IOC 國家已經有對應到多邊形
+      const matchedCodes = new Set();
+
+      // 繪製國家多邊形
+      gCountries.selectAll('path')
+        .data(countriesGeo)
+        .enter()
+        .append('path')
+        .attr('class', 'country-path')
+        .attr('d', pathGen)
+        .each(d => {
+          const c = matchTopoFeature(d);
+          if (c) matchedCodes.add(c.code);
+        })
+        .on('mousemove', (event, d) => {
+          const c = matchTopoFeature(d);
+          showTooltip(event, c, d.properties ? d.properties.name : '');
+        })
+        .on('mouseleave', () => hideTooltip())
+        .on('click', (event, d) => {
+          event.stopPropagation();
+          const c = matchTopoFeature(d);
+          if (c) {
+            selectCountry(c.code, true);
+          } else {
+            hideTooltip();
+          }
+        });
+
+      // 針對所有微型國家/島國，或未出現在 TopoJSON 中的 IOC 成員，自動渲染可點亮互動圓點
+      const markerCountries = IOC_DATA.filter(c => c.showMarker || !matchedCodes.has(c.code));
+      gMarkers.selectAll('circle')
+        .data(markerCountries)
+        .enter()
+        .append('circle')
+        .attr('class', 'ioc-marker')
+        .attr('cx', d => {
+          const pt = projection([d.lon, d.lat]);
+          return pt ? pt[0] : -100;
+        })
+        .attr('cy', d => {
+          const pt = projection([d.lon, d.lat]);
+          return pt ? pt[1] : -100;
+        })
+        .attr('r', 3.2)
+        .on('mousemove', (event, d) => {
+          showTooltip(event, d, d.nameEn);
+        })
+        .on('mouseleave', () => hideTooltip())
+        .on('click', (event, d) => {
+          event.stopPropagation();
+          selectCountry(d.code, true);
+        });
+
+      updateMapStyles();
+      document.getElementById('map-loading').classList.add('hidden');
+    }
+
+    function showTooltip(event, country, fallbackName) {
+      if (isTouchOrNarrow()) {
+        hideTooltip();
+        return;
+      }
+      const tooltip = document.getElementById('map-tooltip');
+
+      // 記錄哪些 IOC 國家已經有對應到多邊形
+      const matchedCodes = new Set();
+
+      // 繪製國家多邊形
+      gCountries.selectAll('path')
+        .data(countriesGeo)
+        .enter()
+        .append('path')
+        .attr('class', 'country-path')
+        .attr('d', pathGen)
+        .each(d => {
+          const c = matchTopoFeature(d);
+          if (c) matchedCodes.add(c.code);
+        })
+        .on('mousemove', (event, d) => {
+          const c = matchTopoFeature(d);
+          showTooltip(event, c, d.properties ? d.properties.name : '');
+        })
+        .on('mouseleave', () => {
+          tooltip.style.opacity = '0';
+        })
+        .on('click', (event, d) => {
+          const c = matchTopoFeature(d);
+          if (c) {
+            selectCountry(c.code, true);
+          }
+        });
+
+      // 針對所有微型國家/島國，或未出現在 TopoJSON 中的 IOC 成員，自動渲染可點亮互動圓點
+      const markerCountries = IOC_DATA.filter(c => c.showMarker || !matchedCodes.has(c.code));
+      gMarkers.selectAll('circle')
+        .data(markerCountries)
+        .enter()
+        .append('circle')
+        .attr('class', 'ioc-marker')
+        .attr('cx', d => {
+          const pt = projection([d.lon, d.lat]);
+          return pt ? pt[0] : -100;
+        })
+        .attr('cy', d => {
+          const pt = projection([d.lon, d.lat]);
+          return pt ? pt[1] : -100;
+        })
+        .attr('r', 3.2)
+        .on('mousemove', (event, d) => {
+          showTooltip(event, d, d.nameEn);
+        })
+        .on('mouseleave', () => {
+          tooltip.style.opacity = '0';
+        })
+        .on('click', (event, d) => {
+          event.stopPropagation();
+          selectCountry(d.code, true);
+        });
+
+      updateMapStyles();
+      document.getElementById('map-loading').classList.add('hidden');
+    }
+
+    function showTooltip(event, country, fallbackName) {
+      const tooltip = document.getElementById('map-tooltip');
+      if (country) {
+        const isChecked = checkedSet.has(country.code);
+        tooltip.innerHTML = `
+          <div class="flex items-center gap-2">
+            <span class="text-lg leading-none">${country.flag}</span>
+            <div>
+              <div class="font-bold text-white flex items-center gap-1.5">
+                ${country.nameZh}
+                <span class="text-[10px] font-semibold text-cyan-300 bg-slate-800 px-1.5 py-0.2 rounded">${country.code}</span>
+              </div>
+              <div class="text-[11px] mt-0.5 ${isChecked ? 'text-amber-300 font-semibold' : 'text-slate-400'}">
+                ${isChecked ? '✨ 已點亮' : '○ 未點亮'} · ${country.continent}
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        tooltip.innerHTML = `
+          <div class="text-slate-300 font-medium">${fallbackName || '非獨立 IOC 地區'}</div>
+          <div class="text-[10px] text-slate-400 mt-0.5">非獨立國際奧會（IOC）成員</div>
+        `;
+      }
+
+      const x = Math.min(event.clientX + 14, window.innerWidth - 230);
+      const y = Math.min(event.clientY + 14, window.innerHeight - 90);
+      tooltip.style.left = `${x}px`;
+      tooltip.style.top = `${y}px`;
+      tooltip.style.opacity = '1';
+    }
+
+    // =========================================================================
+    // 10. 綁定 UI 控制事件
+    // =========================================================================
+    function bindEvents() {
+      // 點亮配色模式切換（璀璨金 vs 五大洲霓虹）
+      const btnGold = document.getElementById('theme-gold-btn');
+      const btnNeon = document.getElementById('theme-neon-btn');
+      const mapSection = document.getElementById('map-section');
+
+      btnGold.addEventListener('click', () => {
+        lightTheme = 'gold';
+        mapSection.classList.remove('theme-neon');
+        mapSection.classList.add('theme-gold');
+        btnGold.className = 'px-2.5 py-1.5 rounded-lg font-medium transition-all bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        btnNeon.className = 'px-2.5 py-1.5 rounded-lg font-medium transition-all text-slate-400 hover:text-slate-200 border border-transparent';
+        renderLegend();
+        showToast('已切換為「璀璨金點亮」配色');
+      });
+
+      btnNeon.addEventListener('click', () => {
+        lightTheme = 'neon';
+        mapSection.classList.remove('theme-gold');
+        mapSection.classList.add('theme-neon');
+        btnNeon.className = 'px-2.5 py-1.5 rounded-lg font-medium transition-all bg-sky-500/20 text-sky-300 border border-sky-500/40';
+        btnGold.className = 'px-2.5 py-1.5 rounded-lg font-medium transition-all text-slate-400 hover:text-slate-200 border border-transparent';
+        renderLegend();
+        showToast('已切換為「五大洲霓虹點亮」配色');
+      });
+
+      // 點擊模式切換
+      const btnCheckMode = document.getElementById('mode-toggle-check');
+      const btnViewMode = document.getElementById('mode-toggle-view');
+
+      btnCheckMode.addEventListener('click', () => {
+        clickMode = 'check';
+        btnCheckMode.className = 'px-2.5 py-1.5 rounded-lg font-medium transition-all bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        btnViewMode.className = 'px-2.5 py-1.5 rounded-lg font-medium transition-all text-slate-400 hover:text-slate-200 border border-transparent';
+        showToast('已切換為「點擊即點亮」模式');
+      });
+
+      btnViewMode.addEventListener('click', () => {
+        clickMode = 'view';
+        btnViewMode.className = 'px-2.5 py-1.5 rounded-lg font-medium transition-all bg-cyan-500/20 text-cyan-300 border border-cyan-500/40';
+        btnCheckMode.className = 'px-2.5 py-1.5 rounded-lg font-medium transition-all text-slate-400 hover:text-slate-200 border border-transparent';
+        showToast('已切換為「僅檢視簡介」模式');
+      });
+
+      // 隨機探索一國
+      document.getElementById('btn-random').addEventListener('click', () => {
+        const randomCountry = IOC_DATA[Math.floor(Math.random() * IOC_DATA.length)];
+        selectFromList(randomCountry.code);
+        showToast(`🎲 隨機探索：${randomCountry.flag} ${randomCountry.nameZh}`);
+      });
+
+      // 一鍵點亮目前篩選洲別
+      document.getElementById('btn-light-filtered').addEventListener('click', () => {
+        const targets = IOC_DATA.filter(c => {
+          if (activeContinentFilter === '全部') return true;
+          if (activeContinentFilter === '非聯合國13國') return c.isNonUN;
+          return c.continent === activeContinentFilter;
+        });
+        targets.forEach(c => checkedSet.add(c.code));
+        saveState();
+        updateDashboard();
+        updateMapStyles();
+        renderDetailCard();
+        renderCountryList();
+        showToast(`✨ 已點亮「${activeContinentFilter}」共 ${targets.length} 個國家與地區！`);
+      });
+
+      // 清除全部點亮（開啟自訂確認彈窗）
+      const clearModal = document.getElementById('clear-modal');
+      document.getElementById('btn-clear-all').addEventListener('click', () => {
+        if (checkedSet.size === 0) {
+          showToast('目前沒有已點亮的國家');
+          return;
+        }
+        clearModal.classList.remove('hidden');
+        clearModal.classList.add('flex');
+      });
+      document.getElementById('modal-cancel').addEventListener('click', () => {
+        clearModal.classList.add('hidden');
+        clearModal.classList.remove('flex');
+      });
+      document.getElementById('modal-confirm').addEventListener('click', () => {
+        checkedSet.clear();
+        saveState();
+        updateDashboard();
+        updateMapStyles();
+        renderDetailCard();
+        renderCountryList();
+        clearModal.classList.add('hidden');
+        clearModal.classList.remove('flex');
+        showToast('已清除全部點亮紀錄');
+      });
+
+      // 地圖縮放按鈕
+      document.getElementById('zoom-in').addEventListener('click', () => {
+        svg.transition().duration(300).call(zoomBehavior.scaleBy, 1.5);
+      });
+      document.getElementById('zoom-out').addEventListener('click', () => {
+        svg.transition().duration(300).call(zoomBehavior.scaleBy, 0.67);
+      });
+      document.getElementById('zoom-reset').addEventListener('click', () => {
+        svg.transition().duration(450).call(zoomBehavior.transform, d3.zoomIdentity);
+      });
+
+      // 搜尋輸入框
+      const searchInput = document.getElementById('search-input');
+      const searchClear = document.getElementById('search-clear');
+      searchInput.addEventListener('input', (e) => {
+        searchQuery = e.target.value;
+        searchClear.classList.toggle('hidden', !searchQuery);
+        renderCountryList();
+      });
+      searchClear.addEventListener('click', () => {
+        searchQuery = '';
+        searchInput.value = '';
+        searchClear.classList.add('hidden');
+        renderCountryList();
+      });
+
+      // 點亮狀態篩選按鈕
+      document.querySelectorAll('.status-filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeStatusFilter = btn.dataset.status;
+          document.querySelectorAll('.status-filter-btn').forEach(b => {
+            const active = b.dataset.status === activeStatusFilter;
+            b.className = `status-filter-btn px-2 py-0.5 rounded-lg border font-medium transition-all ${
+              active
+                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                : 'bg-slate-800/80 text-slate-400 border-slate-700/60 hover:text-slate-200'
+            }`;
+          });
+          renderCountryList();
+        });
+      });
+
+      window.addEventListener('resize', () => {
+        if (isTouchOrNarrow()) hideTooltip();
+      });
+    }
+
+    // 啟動應用程式
+    window.addEventListener('DOMContentLoaded', () => {
+      loadSavedState();
+      bindEvents();
+      renderLegend();
+      updateDashboard();
+      renderFilterTabs();
+      renderDetailCard();
+      renderCountryList();
+      initMap();
+    });
+  </script>
+</body>
+</html>
